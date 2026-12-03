@@ -7,7 +7,7 @@ beforeEach(() => vi.stubGlobal("indexedDB", new IDBFactory()));
 afterEach(() => vi.unstubAllGlobals());
 const path = ["posts", {post_id: "p1"}];
 
-it.each([path, [...path, "text"], ["posts"], "posts/p1"].map(path => ({path})))(
+it.each([path, [...path, "text"], ["posts"]].map(path => ({path})))(
     "forwards $path to its supplied backend without accessing IndexedDB", async ({path: target}) => {
         const backend = {request: vi.fn().mockResolvedValue(null)};
         const open = vi.spyOn(globalThis.indexedDB, "open");

@@ -74,10 +74,11 @@ it("deletes compound-index scopes and complete collections without touching othe
     expect(await database.read(post)).toEqual({post_id: "p1", keep: true});
 });
 
-it("supports string and native primary-key addresses, including scalar records", async () => {
+it("supports named and native primary-key addresses, including scalar records", async () => {
     const {database, remove} = await setup();
     await database.create(post, {text: "A"});
-    await remove("posts/p1/text");
+    await expect(remove("posts/p1/text")).rejects.toMatchObject({code: "database/invalid-argument"});
+    await remove([...post, "text"]);
     expect(await database.read(post)).toEqual({post_id: "p1"});
     await remove(["posts", {_id: "1"}]);
     expect(await readNativeStore("backend-delete", "posts")).toEqual([]);

@@ -28,7 +28,7 @@ for (const provider of ["firebase", "admin"]) it(`${provider} discovers branches
     expect(await cursor.next(1)).toEqual([]);
 });
 
-for (const path of ["records", pattern]) it(`keeps native Firebase cursor types for ${JSON.stringify(path)}`, () => {
+for (const path of [["records"], pattern]) it(`keeps native Firebase cursor types for ${JSON.stringify(path)}`, () => {
     const fixture = createFirebase();
     const client = new FirebaseCursorClient(path, {},
         {database: new FirebaseDatabase({firebase: fixture.firebase}), firebase: fixture.firebase});
@@ -63,8 +63,8 @@ it("collects frontend all() updates across pages without writing records", async
     const status = await cursor.status();
     expect(status).toMatchObject({count: 3, state: "ready", checkpoint: {index: 2, key: "r1", finished: true}});
     expect(status.updates).toEqual(new Map([
-        ["mutual/a/r1", {uid: "u", edited: true}],
-        ["mutual/b/r1", null]
+        [["mutual", {mutual_type: "a"}, {mutual_id: "r1"}], {uid: "u", edited: true}],
+        [["mutual", {mutual_type: "b"}, {mutual_id: "r1"}], null]
     ]));
     status.updates.clear();
     expect((await cursor.status()).updates.size).toBe(2);
@@ -92,11 +92,12 @@ it("reports only completed frontend all() pages after a handler failure", async 
     expect(await cursor.status()).toMatchObject({
         count: 2, state: "failed", checkpoint: {index: 1, key: "b", finished: false},
         error: {code: "database/unknown", message: error.message},
-        updates: new Map([["records/a", 10], ["records/b", 20]])
+        updates: new Map([[["records", "a"], 10], [["records", "b"], 20]])
     });
 });
 
-it.each([{path: ""}, {path: "/"}, {path: []}])("rejects Firebase all() at the root before requesting data ($path)", async ({path}) => {
+it("rejects Firebase all() at the root before requesting data", async () => {
+    const path = [];
     const fixture = createFirebase();
     const backend = {request: vi.fn(), getDatabaseInstance: vi.fn()};
     const cursors = [

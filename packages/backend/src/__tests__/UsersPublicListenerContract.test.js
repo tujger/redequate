@@ -44,7 +44,7 @@ it("removes direct user records and queries every cleanup path with exact cursor
 
     const calls = backend.request.mock.calls;
     expect(calls[0][0]).toBe("database.update");
-    expect(calls[0][1]).toBe("");
+    expect(calls[0][1]).toEqual([]);
     expect(calls[0][2]).toBeInstanceOf(Map);
     expect([...calls[0][2]]).toEqual([
         [["_counters", {id: "gone"}], null],

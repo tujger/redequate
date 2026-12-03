@@ -25,12 +25,9 @@ it("preserves fixed values and annotates explicit wildcard aliases", () => {
     expect(resolvePath(path)).toBe("alerts/u1/{alertId}/new");
 });
 
-it("keeps literal addresses concrete and normalizes slash separators", () => {
-    expect(parsePath("/posts//p1/")).toEqual({path: ["posts", "p1"], literal: true, segments: [
-        {name: "posts", value: "posts"}, {name: "p1", value: "p1"},
-    ]});
-    expect(parsePath("posts/{post_id}").segments[1]).toEqual({name: "post_id", value: PATH_VARIABLE, parameter: "post_id"});
-    expect(resolvePath("posts/{post_id}")).toBe("posts/{post_id}");
+it("rejects literal addresses", () => {
+    expect(() => parsePath("/posts//p1/")).toThrow();
+    expect(() => resolvePath("posts/{post_id}")).toThrow();
 });
 
 it("leaves root acceptance to the operation", () => {

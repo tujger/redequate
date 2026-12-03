@@ -19,13 +19,12 @@ const payload = (type, before, after, params = {extra_id: "e1"}) => type === "up
     ? {value: after, previous: before, params} : {value: type === "delete" ? before : after, params};
 
 it.each([
-    ["/posts//p1/", "posts/p1"],
     [["extra", "extra_id"], "extra/{extra_id}"],
     [["alerts", "user_id", "alert_id"], "alerts/{user_id}/{alert_id}"],
     [["alerts", {user_id: "u1"}, "alert_id"], "alerts/u1/{alert_id}"],
     [["posts", {post_id: "p1"}], "posts/p1"],
     [["posts", {post_id: "{postId}"}, {field: "text"}], "posts/{postId}/text"],
-    ["posts/{postId}", "posts/{postId}"],
+    [["posts", {post_id: "{postId}"}], "posts/{postId}"],
 ])("registers each event at database path %j", (path, ref) => {
     const triggers = listener({path, onCreate() {}, onDelete() {}, onUpdate() {}});
     for (const [type, name, suffix] of types) {
@@ -36,7 +35,7 @@ it.each([
     }
 });
 
-it.each([[null], [[]], [["posts", {post_id: ""}]], [["posts", {a: "1", b: "2"}]], [["alerts", "user_id", "user_id"]], [["alerts", "bad/name"]], [["posts", {post_id: "p1", _: true}]]])(
+it.each([[null], ["/posts//p1/"], [[]], [["posts", {post_id: ""}]], [["posts", {a: "1", b: "2"}]], [["alerts", "user_id", "user_id"]], [["alerts", "bad/name"]], [["posts", {post_id: "p1", _: true}]]])(
     "rejects an invalid path %j", path => {
         expect(() => listener({path, onCreate() {}})).toThrow();
     }
@@ -101,7 +100,7 @@ it.each(types)("runs the post %s counters in order", async (type, name) => {
         ["database.update", counter(id), null, {mode: "read"}],
         ["database.update", counter(id), type === "create" ? 2 : null, {mode: "replace", etag: "initial"}],
     ];
-    const calls = backend.request.mock.calls.filter(([method, target]) => method === "database.update" && Array.isArray(target) || method === "database.read" && target[0] === "posts");
+    const calls = backend.request.mock.calls.filter(([method, target]) => method === "database.update" && Array.isArray(target) && target.length > 0 || method === "database.read" && target[0] === "posts");
     expect(calls).toEqual(type === "update" ? [] : type === "create"
         ? [...changes("total"), ...changes("u")]
         : [...changes("u"), ...changes("total"), ["database.read", ["posts"], {orderBy: ["to"], equalTo: "p"}]]);

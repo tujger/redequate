@@ -25,7 +25,7 @@ for (const provider of ["database", "backend"]) describe(provider, () => {
         const read = path => provider === "database" ? database.read(path, {shallow: true}) : backend.request("database.read", path, {shallow: true});
         expect((await read(["mutual", "mutual_type"])).sort()).toEqual(["following", "friend"]);
         expect((await read(["mutual"])).sort()).toEqual(["following", "friend"]);
-        expect((await read("mutual")).sort()).toEqual(["following", "friend"]);
+        await expect(read("mutual")).rejects.toMatchObject({code: "database/invalid-argument"});
         expect((await read(["mutual", {mutual_type: "friend"}, "mutual_id"])).sort()).toEqual(["r1", "r2"]);
         expect(await read(["mutual", {mutual_type: "missing"}, "mutual_id"])).toEqual([]);
         expect(await read(["singleton", {field: "scalar"}])).toEqual([]);

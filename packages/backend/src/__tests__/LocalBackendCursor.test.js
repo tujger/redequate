@@ -108,7 +108,7 @@ it("composes query descriptions and fresh cursors with pagination and deduplicat
     expect((await cursor.next(2)).map(row => row.key)).toEqual(["c"]);
     expect(cursor.position.finished).toBe(true);
     expect(cursor.count).toBe(3);
-    expect((await backend.request("database.cursor", path)).path).toBe("posts");
+    expect((await backend.request("database.cursor", path)).path).toEqual(["posts"]);
 });
 
 it("supports empty compositions and rejects invalid or reused sources", async () => {

@@ -24,7 +24,7 @@ it("validates only Local collection rules without invoking generic path validati
     const path = [{collection: "posts"}, {post_id: "p1"}];
     expect(validateCollectionPath(path)).toEqual(["posts", {post_id: "p1"}]);
     expect(path[0]).toEqual({collection: "posts"});
-    expect(validateCollectionPath("/posts//p1/")).toEqual(["posts", "p1"]);
+    expect(() => validateCollectionPath("/posts//p1/")).toThrow();
     expect(validatePath).not.toHaveBeenCalled();
 });
 

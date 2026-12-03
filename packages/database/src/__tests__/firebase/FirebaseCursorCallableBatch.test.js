@@ -18,7 +18,7 @@ vi.mock("firebase/functions", () => ({
     },
 }));
 
-it("leaves direct FirebaseBackendClient.request Map and object payloads unchanged", async () => {
+it("serializes root Map batches for the Firebase callable", async () => {
     callablePayloads.length = 0;
     const fixture = createFirebase();
     const bodies = [];
@@ -30,15 +30,14 @@ it("leaves direct FirebaseBackendClient.request Map and object payloads unchange
         const backend = new FirebaseBackendClient({firebase: fixture.firebase});
         const mapBatch = new Map([
             [["posts", {post_id: "one"}, "done"], true],
-            ["meta/maintenance", false],
+            [["meta", "maintenance"], false],
         ]);
         await backend.request("database.update", [], mapBatch);
         const objectBatch = {"posts/two/done": true};
-        await backend.request("database.update", [], objectBatch);
-        expect(callablePayloads).toEqual([["", mapBatch], ["", objectBatch]]);
-        expect(callablePayloads[0][1]).toBe(mapBatch);
-        expect(callablePayloads[1][1]).toBe(objectBatch);
-        expect(bodies).toEqual([{}, objectBatch]);
+        await expect(backend.request("database.update", [], objectBatch)).rejects.toMatchObject({code: "database/invalid-argument"});
+        const patch = {"posts/one/done": true, "meta/maintenance": false};
+        expect(callablePayloads).toEqual([[[], patch]]);
+        expect(bodies).toEqual([patch]);
     } finally {
         vi.unstubAllGlobals();
     }

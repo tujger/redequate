@@ -12,11 +12,8 @@ for (const [name, parsePath] of [["firebase", parseFirebasePath], ["local", pars
         expect(parsePath(path, "collection").address).toBe("posts/p1");
     });
 
-    it("keeps literal paths literal for reads and cursor storage lookups", () => {
-        const parsed = parsePath("/posts//p1/text", "collection");
-        expect(parsed.effectivePath).toBe("/posts//p1/text");
-        expect(parsed.address).toBe("posts/p1/text");
-        expect(parsed.keyField).toBeUndefined();
+    it("rejects string paths", () => {
+        expect(() => parsePath("/posts//p1/text", "collection")).toThrow();
     });
 
     it("allows root addresses/collections and rejects root creates/listeners", () => {

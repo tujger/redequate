@@ -166,7 +166,7 @@ it("all addresses every captured parameter in a nested wildcard path", async () 
     expect(await database.read(["mutualstamps", {mutual_type: "b"}, {user_id: "v"}, {mutual_id: "r"}])).toBe("edited");
 });
 
-it.each([["posts"], ["posts", "post_id"]])("all resolves Local implicit or explicit identity for %j", async path => {
+it.each([["posts"], ["posts", "post_id"]].map(path => ({path})))("all resolves Local implicit or explicit identity for %j", async ({path}) => {
     const {database, backend} = await setup();
     await database.create(["posts", {post_id: "p"}], {text: "old"});
     const cursor = database.cursor(path, {id: `identity-${path.length}`, handle: ({value}) => ({...value, text: "new"})});

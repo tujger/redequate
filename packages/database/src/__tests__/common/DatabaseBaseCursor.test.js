@@ -2,11 +2,11 @@ import {vi} from "vitest";
 import DatabaseBase from "../../common/DatabaseBase";
 import DatabaseCursor from "../../common/DatabaseCursor";
 
-it("normalizes literal and array cursor paths", () => {
+it("retains array cursor paths", () => {
     const database = new DatabaseBase();
     const path = ["records", {owner: "a"}, "record_id"];
     expect(database.cursor(["records"], {group: "Records"}).path).toEqual(["records"]);
-    expect(database.cursor(path).path).toEqual(["records", {owner: "a"}]);
+    expect(database.cursor(path).path).toEqual(path);
     expect(database.cursor([]).path).toEqual([]);
 });
 

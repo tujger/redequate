@@ -34,7 +34,7 @@ it("starts before the first record, exposes readonly metadata and has no reset",
 it("treats a trailing array string as identity metadata for pages and subscriptions", async () => {
     fixture.sdk.once.mockResolvedValueOnce(fixture.snapshot({u1: {name: "Ann"}, u2: {name: "Bob"}}));
     const cursor = database.cursor(["users_public", "user_id"], {orderBy: ["name"]});
-    expect(cursor.path).toBe("users_public");
+    expect(cursor.path).toEqual(["users_public"]);
     expect(await cursor.next(2)).toEqual([
         {key: "u1", value: {name: "Ann"}}, {key: "u2", value: {name: "Bob"}}
     ]);
@@ -137,7 +137,7 @@ it.each([false, 0, "", [1, 2]])("writes handle replacement %j", async value => {
     fixture.sdk.once.mockResolvedValueOnce(fixture.snapshot({a: {n: 1}})).mockResolvedValueOnce(fixture.snapshot(value));
     expect(await database.cursor(["records"], {handle: () => value}).next(2)).toEqual([{key: "a", value}]);
 });
-it.each(["", "groups/g1/records"])("uses the injected backend for cursor path %j", async path => {
+it.each([{path: []}, {path: ["groups", {group_id: "g1"}, {records: "records"}]}])("uses the injected backend for cursor path %j", async ({path}) => {
     const request = vi.fn(backend.request.getMockImplementation());
     const customDatabase = createService(FirebaseDatabase, {firebase: fixture.firebase,
         backend: {request}});
@@ -145,7 +145,7 @@ it.each(["", "groups/g1/records"])("uses the injected backend for cursor path %j
         .mockResolvedValueOnce(fixture.snapshot({saved: true}));
     expect(await customDatabase.cursor(path, {handle: () => ({saved: true})}).next(2))
         .toEqual([{key: "a", value: {saved: true}}]);
-    const childPath = path ? `${path}/a` : "a";
+    const childPath = [...path, "a"];
     expect(request.mock.calls).toEqual([
         ["database.update", childPath, null, {mode: "read"}],
         ["database.update", childPath, {saved: true}, {mode: "replace", etag: "initial"}],
@@ -292,7 +292,7 @@ it("retains staged source results across a suppressed composition failure", asyn
             return [{key: "a", value: 1}];
         }
     }
-    const first = new Source("one", {}), second = new Source("two", {});second.fail = true;
+    const first = new Source(["one"], {}), second = new Source(["two"], {});second.fail = true;
     const owner = new DatabaseBase({onError});
     const cursor = composeCursor([first, second], {onError}, vi.fn(), owner.run.bind(owner));
     expect(await cursor.next(2)).toBeUndefined();
@@ -315,7 +315,8 @@ it.each(["asc", "desc"])("fills %s pages while skipping missing nested fields be
     expect(cursor.count).toBe(3);
     expect(cursor.position.finished).toBe(true);
 });
-it.each(["", []])("does not skip falsy whole values with root orderBy %j", async orderBy => {
+it("does not skip falsy whole values with root orderBy", async () => {
+    const orderBy = [];
     fixture.sdk.once.mockResolvedValueOnce(fixture.snapshot({a: false, b: 0, c: ""}));
     expect(await database.cursor(["records"], {orderBy}).next(10)).toEqual([
         {key: "a", value: false}, {key: "b", value: 0}, {key: "c", value: ""}
@@ -355,7 +356,7 @@ it("accepts the native firebase context directly without an adapter", async () =
         .mockResolvedValueOnce(fixture.snapshot({b: 2, c: 3}));
     const cursor = new FirebaseCursor(["records", "record_id"], {},
         {backend, database, firebase: fixture.firebase});
-    expect(cursor.path).toBe("records");
+    expect(cursor.path).toEqual(["records"]);
     expect(await cursor.next(2)).toEqual([{key: "a", value: 1}, {key: "b", value: 2}]);
     expect(await cursor.next(2)).toEqual([{key: "c", value: 3}]);
     expect(cursor.position.finished).toBe(true);

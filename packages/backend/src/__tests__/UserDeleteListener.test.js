@@ -25,7 +25,7 @@ const setup = data => {
         request: vi.fn(async (name, path, options) => {
             if (name === "database.create") return;
             if (name === "database.update") {
-                if (path !== "") {
+                if (path.length) {
                     expect(options).toBeNull();
                     deleted.push(resolvePath(path));
                     setNull(resolvePath(path));

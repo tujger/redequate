@@ -40,7 +40,7 @@ it.each([["create", createMutualStamps, "author"], ["delete", deleteMutualStamps
         }
         const writes = backend.request.mock.calls.filter(([method]) => method === "database.update");
         expect(writes).toHaveLength(1);
-        expect(writes[0][1]).toBe("");
+        expect(writes[0][1]).toEqual([]);
         expect(writes[0][2]).toBeInstanceOf(Map);
         const entries = new Map([...writes[0][2]].map(([path, value]) => [address(path), value]));
         expect(entries).toEqual(new Map([

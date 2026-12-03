@@ -51,7 +51,7 @@ it("uses the same composition implementation for one or multiple sources", () =>
 });
 it("deduplicates equivalent custom cursor paths across nested round-robin compositions", async () => {
     const a = new RecordsCursor([record("a"), record("b")], {}, ["/records/"]);
-    const b = new RecordsCursor([record("a"), record("c")], {}, "records");
+    const b = new RecordsCursor([record("a"), record("c")], {}, ["records"]);
     const nested = database.cursor([a, new RecordsCursor([record("a", "other")], {}, ["other"])]);
     const cursor = database.cursor([nested, b]);
     expect(await cursor.next(10)).toEqual([record("a"), record("a", "other"), record("c"), record("b")]);
@@ -63,7 +63,7 @@ it("uses ids for pathless sources without colliding with path identities", async
         database.cursor([new RecordsCursor([record("x")], {id: "shared"})]),
         new RecordsCursor([record("x", "duplicate")], {id: "shared"}),
         new RecordsCursor([record("x", "different id")], {id: "other"}),
-        new RecordsCursor([record("x", "path")], {}, "shared")
+        new RecordsCursor([record("x", "path")], {}, ["shared"])
     ]);
     expect(await cursor.next(10)).toEqual([record("x"), record("x", "different id"), record("x", "path")]);
 });
@@ -78,7 +78,7 @@ it("preserves grouped blocks, ancestor headings and duplicate-only suppression",
     const nested = database.cursor([
         new RecordsCursor([record("a")], {group: "First"}, ["same"]),
         new RecordsCursor([record("a")], {group: "Duplicate"}, ["same"]),
-        new RecordsCursor([record("b")], {group: "Second"}, "second")
+        new RecordsCursor([record("b")], {group: "Second"}, ["second"])
     ], {group: "Parent"});
     const cursor = database.cursor([nested, new RecordsCursor([], {group: "Empty"}, ["empty"])]);
     const result = await cursor.next(1);
@@ -92,14 +92,14 @@ it("preserves grouped blocks, ancestor headings and duplicate-only suppression",
 });
 it("does not mistake stored group fields for synthetic headings", async () => {
     const cursor = database.cursor([
-        new RecordsCursor([record("a", {group: "stored data"})], {group: "Heading"}, "records")
+        new RecordsCursor([record("a", {group: "stored data"})], {group: "Heading"}, ["records"])
     ]);
     expect(await cursor.next(1)).toEqual([{key: "Heading"}, record("a", {group: "stored data"})]);
 });
 it("keeps deferred headings until a unique record survives in a later page", async () => {
     const cursor = database.cursor([
         new RecordsCursor([record("a")], {group: "First"}, ["same"]),
-        new RecordsCursor([record("a"), record("b")], {group: "Later"}, "same")
+        new RecordsCursor([record("a"), record("b")], {group: "Later"}, ["same"])
     ]);
     expect(await cursor.next(1)).toEqual([{key: "First"}, record("a")]);
     expect(await cursor.next(1)).toEqual([{key: "Later"}, record("b")]);
@@ -146,7 +146,7 @@ it("cleans every source after one unsubscribe fails", () => {
     class LiveCursor extends RecordsCursor {
         subscribe(listener) {
             super.subscribe(listener);
-            return {unsubscribe: () => { off();if (this.path === "a") throw new Error("off"); }};
+            return {unsubscribe: () => { off();if (this.path?.[0] === "a") throw new Error("off"); }};
         }
     }
     const cursor = database.cursor([new LiveCursor([], {}, ["a"]), new LiveCursor([], {}, ["b"])], {onError});
@@ -225,7 +225,7 @@ it("retains a parent group while suppressing a duplicate-only child group", asyn
         new RecordsCursor([record("a")], {}, ["first"]),
         database.cursor([
             new RecordsCursor([record("a")], {group: "Duplicate"}, ["first"]),
-            new RecordsCursor([record("b")], {group: "Unique"}, "second")
+            new RecordsCursor([record("b")], {group: "Unique"}, ["second"])
         ], {group: "Parent"})
     ]);
     expect(await cursor.next(1)).toEqual([record("a"), {key: "Parent"}, {key: "Unique"}, record("b")]);

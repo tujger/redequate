@@ -27,17 +27,20 @@ it("keeps the Local schema API out of the shared and Firebase providers", () => 
     expect(new DatabaseBase()).not.toHaveProperty("applySchema");
     expect(database).not.toHaveProperty("applySchema");
 });
-it.each(["users/a", ["users", "a"]])("distinguishes an array identity-field read from literal update/delete paths %j", async path => {
-    const effective = path instanceof Array ? path.join("/") : path;
+it.each([
+    {path: ["users", {user_id: "a"}], address: "users/a"},
+    {path: ["users", "a"], address: "users"},
+])("distinguishes record and collection reads from write addresses: %j", async ({path, address}) => {
     sdk.once.mockResolvedValue(fixture.snapshot({name: "A"}));
     expect(await database.read(path)).toEqual({name: "A"});
-    expect(sdk.once.mock.calls[0][0].path).toBe(Array.isArray(path) ? "users" : effective);
+    expect(sdk.once.mock.calls[0][0].path).toBe(address);
     await expect(database.update(path, () => false)).resolves.toBe(false);
     await expect(database.delete(path)).resolves.toBeUndefined();
-    expect(backend.request).toHaveBeenCalledWith("database.update", effective, false, {mode: "replace", etag: "initial"});
-    expect(backend.request).toHaveBeenLastCalledWith("database.delete", effective);
+    expect(backend.request).toHaveBeenCalledWith("database.update", path, false, {mode: "replace", etag: "initial"});
+    expect(backend.request).toHaveBeenLastCalledWith("database.delete", path);
 });
-it.each(["", []])("rejects root reads without changing root update/delete paths %j", async path => {
+it("rejects root reads without changing root update/delete support", async () => {
+    const path = [];
     await expect(database.read(path)).rejects.toMatchObject({code: "database/invalid-argument"});
     await expect(database.read(path, {onError: vi.fn()}))
         .rejects.toMatchObject({code: "database/invalid-argument"});
@@ -68,7 +71,7 @@ it("throws by default and reports effective operation errors once with context",
     expect(override).toHaveBeenCalledExactlyOnceWith(error, "delete", {path: ["records", "a"]});
     expect(onError).toHaveBeenCalledTimes(1);
     override.mockClear();
-    const updates = {"records/a": 1};
+    const updates = new Map([[["records", "a"], 1]]);
     await handled.update(updates, {onError: override});
     expect(override).toHaveBeenCalledExactlyOnceWith(error, "update", {updates});
 });

@@ -56,7 +56,7 @@ it("writes all changes and status in one Firebase backend batch", async () => {
     const batches = request.mock.calls.filter(([name]) => name === "database.update");
     expect(batches).toHaveLength(1);
     expect(batches[0][2]).toBeInstanceOf(Map);
-    expect([...batches[0][2].keys()]).toEqual(["records/a", "records/b", ["_checkpoints", {path: "records"}]]);
+    expect([...batches[0][2].keys()]).toEqual([["records", "a"], ["records", "b"], ["_checkpoints", {path: "records"}]]);
 });
 
 it("all resolves a normalized Firebase identity collection path", async () => {
@@ -65,7 +65,7 @@ it("all resolves a normalized Firebase identity collection path", async () => {
     const cursor = await backend.request("database.cursor", ["records", "record_id"], {
         id: "firebase-identity-all", handle: () => ({text: "new"})
     });
-    expect(cursor.path).toBe("records");
+    expect(cursor.path).toEqual(["records"]);
     expect(await cursor.all()).toBe(1);
     expect(records.get("records/a")).toEqual({text: "new"});
 });
@@ -141,7 +141,7 @@ it("composes Admin query descriptions and fresh cursors with deduplication", asy
     expect(cursor.position.finished).toBe(true);
     expect(queries).toContainEqual({name: "equalTo", args: [1]});
     expect(queries).toContainEqual({name: "equalTo", args: [2]});
-    expect(first.path).toBe("records");
+    expect(first.path).toEqual(["records"]);
 });
 
 it("supports empty compositions and rejects invalid or reused sources", async () => {
@@ -171,7 +171,7 @@ it("creates a DatabaseCursor subclass directly with readonly initial metadata", 
     const {database, backend} = setup();
     const cursor = new FirebaseCursorServer(["records", "record_id"], {}, {backend});
     expect(cursor).toBeInstanceOf(DatabaseCursor);
-    expect(cursor.path).toBe("records");
+    expect(cursor.path).toEqual(["records"]);
     expect(cursor.position).toEqual({index: -1, key: undefined, finished: false});
     for (const n of [0, -1, 1.5, NaN, Infinity]) {
         await expect(cursor.next(n)).rejects.toMatchObject({code: "database/invalid-argument"});

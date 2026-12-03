@@ -106,8 +106,8 @@ it("sends named batch paths as one root request and keeps backend failure handli
     expect(await database.update(updates)).toBeUndefined();
     expect(backend.request).toHaveBeenCalledExactlyOnceWith("database.update", [], updates);
     backend.request.mockClear();
-    await database.update({"posts/p1/title": "new"});
-    expect(backend.request).toHaveBeenCalledExactlyOnceWith("database.update", [], new Map([["posts/p1/title", "new"]]));
+    await expect(database.update({"posts/p1/title": "new"})).rejects.toMatchObject({code: "database/invalid-argument"});
+    expect(backend.request).not.toHaveBeenCalled();
     const failure = new Error("backend failed"), onError = vi.fn();
     backend.request.mockRejectedValueOnce(failure);
     expect(await database.update(updates, {onError})).toBeUndefined();
