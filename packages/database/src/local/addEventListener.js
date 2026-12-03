@@ -11,7 +11,7 @@ const writeSubscriptions = new Map();
 const storageName = context => typeof context === "string" ? context : context.storageId;
 const invalid = message => fail("database/invalid-argument", message);
 
-const collectionFor = path => path === "" || Array.isArray(path) && !path.length
+const collectionFor = path => Array.isArray(path) && !path.length
     ? undefined : validateCollectionPath(path)[0];
 
 const channelName = storageId => `redequate:local:${storageId}:changes`;
@@ -117,10 +117,7 @@ export default function addEventListener(storageId, path, callbacks, read) {
     }
     if (callbacks.orderBy !== undefined) {
         parsePath(callbacks.orderBy);
-        const path = typeof callbacks.orderBy === "string"
-            ? callbacks.orderBy === "" ? [] : [callbacks.orderBy]
-            : callbacks.orderBy;
-        const orderBy = path.map(segment => typeof segment === "string"
+        const orderBy = callbacks.orderBy.map(segment => typeof segment === "string"
             ? segment
             : segment[Object.getOwnPropertyNames(segment)[0]]);
         callbacks = {...callbacks, orderBy};
