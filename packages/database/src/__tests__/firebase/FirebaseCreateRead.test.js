@@ -50,6 +50,6 @@ it("reads identity collections, records and complete field values", async () => 
     }
     await database.read(["posts"], {orderBy: ["created"]});
     expect(sdk.once.mock.calls.at(-1)[0].query).toEqual({orderByChild: ["created"]});
-    await database.read(["posts"], {orderBy: "created", equalTo: false});
+    await database.read(["posts"], {orderBy: ["created"], equalTo: false});
     expect(sdk.once.mock.calls.at(-1)[0].query).toEqual({orderByChild: ["created"], equalTo: [false]});
 });

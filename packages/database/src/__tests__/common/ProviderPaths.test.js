@@ -19,7 +19,8 @@ for (const [name, parsePath] of [["firebase", parseFirebasePath], ["local", pars
         expect(parsed.keyField).toBeUndefined();
     });
 
-    it.each(["", []])("allows root addresses/collections and rejects root creates/listeners: %j", path => {
+    it("allows root addresses/collections and rejects root creates/listeners", () => {
+        const path = [];
         expect(parsePath(path).address).toBe("");
         expect(parsePath(path, "collection").address).toBe("");
         for (const mode of ["create", "listener"]) expect(() => parsePath(path, mode)).toThrow();

@@ -11,7 +11,7 @@ async function setup() {
     const backend = new LocalBackend({storageId});
     const database = createService(LocalDatabase, {stores: [singletonMetaStore], storageId, backend});
     await database.read(["mutual"]);
-    await backend.request("database.update", "", new Map([
+    await backend.request("database.update", [], new Map([
         [["mutual", {mutual_type: "friend"}, {mutual_id: "r1"}], {uid: "a", id: "b"}],
         [["mutual", {mutual_type: "friend"}, {mutual_id: "r2"}], {uid: "a", id: "c"}],
         [["mutual", {mutual_type: "following"}, {mutual_id: "r1"}], {uid: "a", id: "b"}],
@@ -34,7 +34,7 @@ for (const provider of ["database", "backend"]) describe(provider, () => {
 });
 it("validates shallow and query incompatibility before reading", async () => {
     const {database, backend} = await setup();
-    for (const options of [{shallow: "yes"}, {shallow: null}, {shallow: true, orderBy: "uid"},
+    for (const options of [{shallow: "yes"}, {shallow: null}, {shallow: true, orderBy: ["uid"]},
         {shallow: true, equalTo: false}, {shallow: true, start: "a"}, {shallow: true, end: "z"}, {shallow: true, order: "asc"}]) {
         await expect(database.read(["mutual", "mutual_type"], options)).rejects.toMatchObject({code: "database/invalid-argument"});
         await expect(backend.request("database.read", ["mutual", "mutual_type"], options)).rejects.toMatchObject({code: "database/invalid-argument"});

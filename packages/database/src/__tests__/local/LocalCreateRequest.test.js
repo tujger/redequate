@@ -86,7 +86,7 @@ it("generates strictly ordered IDs in the same millisecond and after a clock rol
         expect(milliseconds(first)).toBe(1800000000000);
         expect(milliseconds(fourth)).toBe(now);
         expect(callback).toHaveBeenCalledExactlyOnceWith(second);
-        expect((await database.cursor("posts").next(10)).map(({key}) => key)).toEqual([first, second, third, fourth]);
+        expect((await database.cursor(["posts"]).next(10)).map(({key}) => key)).toEqual([first, second, third, fourth]);
     } finally {
         clock.mockRestore();
         resetLastTimestamp();

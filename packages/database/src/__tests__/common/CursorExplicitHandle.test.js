@@ -29,7 +29,7 @@ async function setup(provider) {
         const records = {a: structuredClone(initial)};
         backend = {request: vi.fn(async (name, address, value, options) => {
             expect(name).toBe("database.update");
-            expect(address).toBe("posts/a");
+            expect(address).toEqual(["posts", "a"]);
             if (options.mode === "read") return {value: records.a ?? null, etag: "initial"};
             expect(options.mode).toBe("replace");
             if (value === null) delete records.a;
@@ -40,7 +40,7 @@ async function setup(provider) {
             ? fixture.snapshot(records, undefined, "posts")
             : fixture.snapshot(records.a, "a", "posts"));
         database = createService(FirebaseDatabase, {firebase: fixture.firebase, backend});
-        path = "posts";
+        path = ["posts"];
     }
     return {database, path, request: vi.spyOn(backend, "request")};
 }

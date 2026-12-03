@@ -26,7 +26,7 @@ afterEach(() => vi.unstubAllGlobals());
 const path = ["_counters", {id: "total"}, "posts"];
 
 it("sends a native increment through a valid root PATCH", async () => {
-    expect(await backend.request("database.update", "", {"_counters/total/posts": marker})).toBeNull();
+    expect(await backend.request("database.update", [], new Map([[path, marker]]))).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, request] = fetchMock.mock.calls[0];
     expect(url.pathname).toBe("/.json");
@@ -68,7 +68,7 @@ it("rejects the removed increment mode without writing", async () => {
 
 it("forwards authentication and preserves permission errors", async () => {
     fetchMock.mockResolvedValueOnce({ok: false, status: 403, body: {cancel: vi.fn()}});
-    await expect(update.run({data: ["", {"_counters/total/posts": marker}], auth: {uid: "u1"}, rawRequest: {headers: {authorization: "Bearer test-token"}}}))
+    await expect(update.run({data: [[], {"_counters/total/posts": marker}], auth: {uid: "u1"}, rawRequest: {headers: {authorization: "Bearer test-token"}}}))
         .rejects.toMatchObject({code: "permission-denied"});
     expect(fetchMock.mock.calls[0][0].searchParams.get("auth")).toBe("test-token");
 });
@@ -86,7 +86,7 @@ it("patches named fields at the supplied address", async () => {
 
 it("uses PATCH for root batches by default", async () => {
     const batch = {"_counters/total/posts": marker, "meta/maintenance": false};
-    expect(await backend.request("database.update", "", batch)).toBeNull();
+    expect(await backend.request("database.update", [], new Map([[path, marker], [["meta", "maintenance"], false]]))).toBeNull();
     const [url, request] = fetchMock.mock.calls[0];
     expect(request).toMatchObject({method: "PATCH", body: JSON.stringify(batch)});
     expect(url.searchParams.get("print")).toBe("silent");

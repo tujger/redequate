@@ -19,7 +19,7 @@ beforeEach(() => usePages.mockReturnValue({
     dynamic: {_route: "/dynamic/:id", route: "/dynamic/", title: "Dynamic"}
 }));
 it.each(["asc", "desc"])("paginates registered pages in %s order and counts a heading once", async order => {
-    const cursor = new PagesCursor({group: "Pages", orderBy: "_sort_name", start: "a", end: "z", order});
+    const cursor = new PagesCursor({group: "Pages", orderBy: ["_sort_name"], start: "a", end: "z", order});
     const first = await cursor.next(1), second = await cursor.next(1);
     expect(first[0]).toEqual({key: "Pages"});
     expect([...first, ...second].slice(1).map(entry => entry.value.name)).toEqual(order === "asc" ? ["Alpha", "Beta"] : ["Beta", "Alpha"]);
@@ -31,7 +31,7 @@ it.each(["asc", "desc"])("paginates registered pages in %s order and counts a he
 it("composes PagesCursor with Firebase records while keeping group ordering", async () => {
     const fixture = createFirebase();fixture.sdk.once.mockResolvedValue(fixture.snapshot({a: {name: "Record"}}));
     const database = new FirebaseDatabase({firebase: fixture.firebase});
-    const cursor = database.cursor([{path: "records", group: "Records"}, new PagesCursor({group: "Pages", start: "alpha", orderBy: "_sort_name"})]);
+    const cursor = database.cursor([{path: ["records"], group: "Records"}, new PagesCursor({group: "Pages", start: "alpha", orderBy: ["_sort_name"]})]);
     const result = await cursor.next(2);
     expect(result.map(entry => "value" in entry ? entry.value.name : entry.key)).toEqual(["Records", "Record", "Pages", "Alpha"]);
     expect(cursor.position.finished).toBe(true);
@@ -46,7 +46,7 @@ it("uses valid named segments and preserves literal string orderBy fields", asyn
         const cursor = new PagesCursor({orderBy, start: 1, end: 2});
         expect((await cursor.next(10)).map(entry => entry.value.name)).toEqual(["Beta", "Alpha"]);
     }
-    const cursor = new PagesCursor({orderBy: "details/rank"});
+    const cursor = new PagesCursor({orderBy: ["details", "rank"]});
     expect((await cursor.next(10)).map(entry => entry.value.name)).toEqual(["Alpha", "Beta"]);
     for (const orderBy of ["", []]) {
         const root = new PagesCursor({orderBy});

@@ -4,13 +4,14 @@ import {database, firebase, sdkDatabase, backend} from "../../../../../src/__tes
 import {databaseContract} from "../common/databaseContract";
 
 databaseContract(() => {
-    const path = "database_test";
+    const collection = "database_test";
+    const path = [collection];
     return {
         db: database,
         rawCursor: options => new FirebaseCursor(path, options, {backend, database, firebase}),
         path,
-        record: key => [path, {id: key}],
-        put: (key, value) => set(ref(sdkDatabase, `${path}/${key}`), value),
-        remove: key => remove(ref(sdkDatabase, `${path}/${key}`))
+        record: key => [...path, {id: key}],
+        put: (key, value) => set(ref(sdkDatabase, `${collection}/${key}`), value),
+        remove: key => remove(ref(sdkDatabase, `${collection}/${key}`))
     };
 });

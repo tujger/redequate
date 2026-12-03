@@ -89,8 +89,8 @@ it("filters and pages decoded values, and passes them to cursor handles", async 
         [["posts", {post_id: "c"}], 1]
     ]));
     expect(await database.read(["posts"], {equalTo: false})).toEqual({a: false});
-    expect(await database.read(["posts"], {orderBy: "", start: 1, end: 2})).toEqual({c: 1, b: 2});
-    const cursor = database.cursor(["posts", "post_id"], {orderBy: "", start: 1});
+    expect(await database.read(["posts"], {orderBy: [], start: 1, end: 2})).toEqual({c: 1, b: 2});
+    const cursor = database.cursor(["posts", "post_id"], {orderBy: [], start: 1});
     expect(await cursor.next(1)).toEqual([{key: "c", value: 1}]);
     expect(await cursor.next(1)).toEqual([{key: "b", value: 2}]);
     const editing = database.cursor(["posts", "post_id"], {
@@ -193,7 +193,7 @@ it("reads Activity values by service ID with duplicate types, missing type and m
     expect(await database.cursor(["_activity", "activity_type_id"]).next(10)).toEqual(
         Object.entries(values).sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => ({key, value})));
     expect((await database.cursor(["_activity", "activity_type_id"],
-        {orderBy: "type", equalTo: "same"}).next(10)).map(({key}) => key)).toEqual(["first", "same", "second"]);
+        {orderBy: ["type"], equalTo: "same"}).next(10)).map(({key}) => key)).toEqual(["first", "same", "second"]);
     await database.update(["_activity", {activity_type_id: "first"}], {value: 5});
     expect(await database.read(["_activity", {activity_type_id: "first"}])).toEqual({...values.first, value: 5});
     await database.delete(["_activity", {activity_type_id: "second"}]);
@@ -229,13 +229,13 @@ it("preserves nested identity fields and their branches", async () => {
     await database.create(itemPath, {identity: {name: "Original"}, data: {rank: 2}});
     const expected = {identity: {id: "a", name: "Original"}, data: {rank: 2}};
     expect(await database.read(itemPath)).toEqual(expected);
-    expect(await database.read(["items"], {orderBy: "data/rank", equalTo: 2})).toEqual({a: expected});
+    expect(await database.read(["items"], {orderBy: ["data", "rank"], equalTo: 2})).toEqual({a: expected});
     expect((await readNativeStore("nested-keys", "items"))[0]).toEqual({
         _id: 1, identity: {id: "a", name: "Original"}, data: {rank: 2}
     });
     await database.update(itemPath, () => ({data: {rank: 3}}));
     expect(await database.read(itemPath)).toEqual({identity: {id: "a"}, data: {rank: 3}});
-    expect(await database.read(["items"], {orderBy: "data/rank", equalTo: 2})).toBeUndefined();
+    expect(await database.read(["items"], {orderBy: ["data", "rank"], equalTo: 2})).toBeUndefined();
 });
 
 it("retains an explicitly supplied nested identity through cursor and update", async () => {
@@ -298,7 +298,7 @@ it("stores posts and counters without metadata, flags or duplicate payloads", as
     expect(await readNativeStore("plain-records", "_counters")).toEqual([{like: 2, id: "counter", _id: 1}]);
     expect(await database.read(path)).toEqual({...post, post_id: "p1"});
     expect(await database.read(["_counters", {id: "counter"}])).toEqual({id: "counter", like: 2});
-    expect(Object.keys(await database.read(["posts"], {orderBy: "uid", equalTo: "author"}))).toEqual(["p1"]);
+    expect(Object.keys(await database.read(["posts"], {orderBy: ["uid"], equalTo: "author"}))).toEqual(["p1"]);
 });
 
 it("preserves explicitly selected address fields from stores without a unique index", async () => {

@@ -21,7 +21,7 @@ beforeEach(() => {
 const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
 
 it("starts before the first record, exposes readonly metadata and has no reset", () => {
-    const a = database.cursor("records"), b = database.cursor("records");
+    const a = database.cursor(["records"]), b = database.cursor(["records"]);
     expect(a.id).not.toBe(b.id);
     expect(a.order).toBe("asc");expect(a.count).toBe(0);
     expect(a.position).toEqual({index: -1, key: undefined, finished: false});
@@ -33,7 +33,7 @@ it("starts before the first record, exposes readonly metadata and has no reset",
 });
 it("treats a trailing array string as identity metadata for pages and subscriptions", async () => {
     fixture.sdk.once.mockResolvedValueOnce(fixture.snapshot({u1: {name: "Ann"}, u2: {name: "Bob"}}));
-    const cursor = database.cursor(["users_public", "user_id"], {orderBy: "name"});
+    const cursor = database.cursor(["users_public", "user_id"], {orderBy: ["name"]});
     expect(cursor.path).toBe("users_public");
     expect(await cursor.next(2)).toEqual([
         {key: "u1", value: {name: "Ann"}}, {key: "u2", value: {name: "Bob"}}
@@ -45,7 +45,7 @@ it("treats a trailing array string as identity metadata for pages and subscripti
     fixture.emit("child_added", {name: "Cara"}, "u3");
     expect(events).toEqual([{type: "add", entry: {key: "u3", value: {name: "Cara"}}}]);
     sub.unsubscribe();
-    expect(database.cursor("users_public/user_id").path).toBe("users_public/user_id");
+    expect(database.cursor(["users_public", {user_id: "user_id"}]).path).toEqual(["users_public", {user_id: "user_id"}]);
     expect(database.cursor(["users_public", {user_id: "u1"}]).path).toBe("users_public/u1");
 });
 it("notifies the Discover cursor for a new root post", async () => {
@@ -60,21 +60,21 @@ it("notifies the Discover cursor for a new root post", async () => {
     subscription.unsubscribe();
 });
 it.each([0, -1, 1.5, NaN, Infinity, "1"])("rejects next(%j) before querying Firebase", async n => {
-    await expect(database.cursor("records").next(n)).rejects.toMatchObject({code: "database/invalid-argument"});
+    await expect(database.cursor(["records"]).next(n)).rejects.toMatchObject({code: "database/invalid-argument"});
     expect(fixture.sdk.once).not.toHaveBeenCalled();
 });
 it.each([null, [], 1])("rejects invalid options %j", options => {
-    expect(() => database.cursor("records", options)).toThrow();
+    expect(() => database.cursor(["records"], options)).toThrow();
 });
 it.each([
     [{order: "sideways"}], [{orderBy: 1}],
     [{equalTo: false, start: 0}], [{equalTo: 0, end: 1}], [{handle: true}],
 ])("rejects incompatible selection %j", options => {
-    expect(() => database.cursor("records", options)).toThrow();
+    expect(() => database.cursor(["records"], options)).toThrow();
 });
 it("reads inclusive continuation boundaries without returning the boundary twice", async () => {
     fixture.sdk.once.mockResolvedValueOnce(fixture.snapshot({a: 1, b: 2})).mockResolvedValueOnce(fixture.snapshot({b: 2, c: 3}));
-    const cursor = database.cursor("records");
+    const cursor = database.cursor(["records"]);
     expect(await cursor.next(2)).toEqual([{key: "a", value: 1}, {key: "b", value: 2}]);
     expect(await cursor.next(2)).toEqual([{key: "c", value: 3}]);
     expect(cursor.position).toEqual({index: 2, key: "c", finished: true});expect(cursor.count).toBe(3);
@@ -83,14 +83,14 @@ it("reads inclusive continuation boundaries without returning the boundary twice
 });
 it("keeps all rows when a continuation boundary was deleted", async () => {
     fixture.sdk.once.mockResolvedValueOnce(fixture.snapshot({a: 1, b: 2})).mockResolvedValueOnce(fixture.snapshot({c: 3, d: 4, e: 5}));
-    const cursor = database.cursor("records");await cursor.next(2);
+    const cursor = database.cursor(["records"]);await cursor.next(2);
     expect((await cursor.next(2)).map(entry => entry.key)).toEqual(["c", "d"]);
     expect((await cursor.next()).map(entry => entry.key)).toEqual(["e"]);
     expect(cursor.count).toBe(5);
 });
 it("uses field value and key for descending continuation", async () => {
     fixture.sdk.once.mockResolvedValueOnce(fixture.snapshot({a: {score: 5}, b: {score: 5}})).mockResolvedValueOnce(fixture.snapshot({a: {score: 5}}));
-    const cursor = database.cursor("records", {orderBy: ["score"], order: "desc"});
+    const cursor = database.cursor(["records"], {orderBy: ["score"], order: "desc"});
     expect((await cursor.next(2)).map(entry => entry.key)).toEqual(["b", "a"]);
     expect(await cursor.next(2)).toEqual([]);
     expect(fixture.sdk.once.mock.calls[1][0].query).toEqual({orderByChild: ["score"], endAt: [5, "a"], limitToLast: [3]});
@@ -98,9 +98,9 @@ it("uses field value and key for descending continuation", async () => {
 it.each([
     [{equalTo: false}, {orderByValue: [], equalTo: [false]}],
     [{orderBy: ["nested", "name"], start: "Al"}, {orderByChild: ["nested/name"], startAt: ["Al"], endAt: ["Al\uf8ff"]}],
-    [{orderBy: "score", start: 0, end: 5}, {orderByChild: ["score"], startAt: [0], endAt: [5]}],
+    [{orderBy: ["score"], start: 0, end: 5}, {orderByChild: ["score"], startAt: [0], endAt: [5]}],
 ])("configures selection %j", async (options, expected) => {
-    await database.cursor("records", options).next();
+    await database.cursor(["records"], options).next();
     const {limitToFirst, ...query} = fixture.sdk.once.mock.calls[0][0].query;
     expect(limitToFirst).toEqual([1]);expect(query).toEqual(expected);
 });
@@ -108,10 +108,10 @@ it("applies date key bounds before handle even when ordering by a field", async 
     const startDate = new Date(1000), endDate = new Date(2000), inside = dateKey(1500, "min");
     fixture.sdk.once.mockResolvedValueOnce(fixture.snapshot({[dateKey(500, "min")]: {score: 1}, [inside]: {score: 2}, [dateKey(3000, "min")]: {score: 3}}));
     const handle = vi.fn();
-    const cursor = database.cursor("records", {orderBy: "score", startDate, endDate, handle});
+    const cursor = database.cursor(["records"], {orderBy: ["score"], startDate, endDate, handle});
     expect(await cursor.next(10)).toEqual([{key: inside, value: {score: 2}}]);
     expect(handle).toHaveBeenCalledExactlyOnceWith({key: inside, value: {score: 2}});expect(cursor.count).toBe(1);
-    await database.cursor("records", {startDate, endDate}).next();
+    await database.cursor(["records"], {startDate, endDate}).next();
     expect(fixture.sdk.once.mock.calls.at(-1)[0].query).toMatchObject({startAt: [dateKey(startDate, "min")], endAt: [dateKey(endDate, "max")]});
 });
 it("isolates handle mutations, awaits replacements, skips deletions and rereads saved values", async () => {
@@ -121,21 +121,21 @@ it("isolates handle mutations, awaits replacements, skips deletions and rereads 
         if (key === "b") return null;
         return {n: 30};
     });
-    const cursor = database.cursor("records", {handle});
+    const cursor = database.cursor(["records"], {handle});
     expect(await cursor.next(10)).toEqual([{key: "a", value: {n: 1}}, {key: "c", value: {n: 30, resolved: true}}]);
     expect(handle.mock.calls.map(([{key}]) => key)).toEqual(["a", "b", "c"]);
     expect(backend.request.mock.calls).toEqual([
-        ["database.update", "records/b", null, {mode: "read"}],
-        ["database.update", "records/b", null, {mode: "replace", etag: "initial"}],
-        ["database.update", "records/c", null, {mode: "read"}],
-        ["database.update", "records/c", {n: 30}, {mode: "replace", etag: "initial"}],
+        ["database.update", ["records", "b"], null, {mode: "read"}],
+        ["database.update", ["records", "b"], null, {mode: "replace", etag: "initial"}],
+        ["database.update", ["records", "c"], null, {mode: "read"}],
+        ["database.update", ["records", "c"], {n: 30}, {mode: "replace", etag: "initial"}],
     ]);
     expect(fixture.sdk.set).not.toHaveBeenCalled();
     expect(cursor.count).toBe(2);expect(cursor.position.index).toBe(1);
 });
 it.each([false, 0, "", [1, 2]])("writes handle replacement %j", async value => {
     fixture.sdk.once.mockResolvedValueOnce(fixture.snapshot({a: {n: 1}})).mockResolvedValueOnce(fixture.snapshot(value));
-    expect(await database.cursor("records", {handle: () => value}).next(2)).toEqual([{key: "a", value}]);
+    expect(await database.cursor(["records"], {handle: () => value}).next(2)).toEqual([{key: "a", value}]);
 });
 it.each(["", "groups/g1/records"])("uses the injected backend for cursor path %j", async path => {
     const request = vi.fn(backend.request.getMockImplementation());
@@ -159,12 +159,12 @@ it("retries an ETag conflict without invoking handle again", async () => {
     backend.request.mockResolvedValueOnce({value: {old: true}, etag: "first"})
         .mockResolvedValueOnce({committed: false, value: {concurrent: true}, etag: "second"});
     const handle = vi.fn(async () => ({saved: true}));
-    expect(await database.cursor("records", {handle}).next(2)).toEqual([{key: "a", value: {saved: true}}]);
+    expect(await database.cursor(["records"], {handle}).next(2)).toEqual([{key: "a", value: {saved: true}}]);
     expect(handle).toHaveBeenCalledTimes(1);
     expect(backend.request.mock.calls).toEqual([
-        ["database.update", "records/a", null, {mode: "read"}],
-        ["database.update", "records/a", {saved: true}, {mode: "replace", etag: "first"}],
-        ["database.update", "records/a", {saved: true}, {mode: "replace", etag: "second"}],
+        ["database.update", ["records", "a"], null, {mode: "read"}],
+        ["database.update", ["records", "a"], {saved: true}, {mode: "replace", etag: "first"}],
+        ["database.update", ["records", "a"], {saved: true}, {mode: "replace", etag: "second"}],
     ]);
 });
 it("reports conflict exhaustion without invoking handle again", async () => {
@@ -174,14 +174,14 @@ it("reports conflict exhaustion without invoking handle again", async () => {
         backend.request.mockResolvedValue({committed: false, value: {}, etag: "conflict"})
             .mockResolvedValueOnce({value: {}, etag: "initial"});
         const handle = vi.fn(() => ({saved: true})), onError = vi.fn();
-        const cursor = database.cursor("records", {handle, onError});
+        const cursor = database.cursor(["records"], {handle, onError});
         const pending = cursor.next();
         await vi.runAllTimersAsync();
         expect(await pending).toBeUndefined();
         expect(backend.request).toHaveBeenCalledTimes(26);
         expect(handle).toHaveBeenCalledTimes(1);
         expect(onError).toHaveBeenCalledExactlyOnceWith(
-            expect.objectContaining({code: "database/conflict"}), "cursor.next", {path: "records", n: 1});
+            expect.objectContaining({code: "database/conflict"}), "cursor.next", {path: ["records"], n: 1});
         expect(cursor.count).toBe(0);
     } finally {
         vi.useRealTimers();
@@ -189,7 +189,7 @@ it("reports conflict exhaustion without invoking handle again", async () => {
 });
 it("does not write when handle returns undefined", async () => {
     fixture.sdk.once.mockResolvedValueOnce(fixture.snapshot({a: {n: 1}}));
-    expect(await database.cursor("records", {handle: () => undefined}).next(2))
+    expect(await database.cursor(["records"], {handle: () => undefined}).next(2))
         .toEqual([{key: "a", value: {n: 1}}]);
     expect(backend.request).not.toHaveBeenCalled();
     expect(fixture.sdk.set).not.toHaveBeenCalled();
@@ -199,21 +199,21 @@ it.each(["read", "replace"])("reports backend %s errors through cursor onError",
     const error = new Error("backend failed"), onError = vi.fn();
     if (mode === "replace") backend.request.mockResolvedValueOnce({value: {}, etag: "initial"});
     backend.request.mockRejectedValueOnce(error);
-    const cursor = database.cursor("records", {handle: () => null, onError});
+    const cursor = database.cursor(["records"], {handle: () => null, onError});
     expect(await cursor.next()).toBeUndefined();
-    expect(onError).toHaveBeenCalledExactlyOnceWith(error, "cursor.next", {path: "records", n: 1});
+    expect(onError).toHaveBeenCalledExactlyOnceWith(error, "cursor.next", {path: ["records"], n: 1});
     expect(cursor.count).toBe(0);
 });
 it("retries the failed candidate and counts only batches returned successfully", async () => {
     fixture.sdk.once.mockResolvedValueOnce(fixture.snapshot({a: 1, b: 2}));
     const error = new Error("retry"), onError = vi.fn();let fail = true;
-    const cursor = database.cursor("records", {onError, handle: ({value, key}) => { if (key === "b" && fail) { fail = false; throw error; } }});
+    const cursor = database.cursor(["records"], {onError, handle: ({value, key}) => { if (key === "b" && fail) { fail = false; throw error; } }});
     expect(await cursor.next(3)).toBeUndefined();expect(cursor.count).toBe(0);
-    expect(onError).toHaveBeenCalledExactlyOnceWith(error, "cursor.next", {path: "records", n: 3});
+    expect(onError).toHaveBeenCalledExactlyOnceWith(error, "cursor.next", {path: ["records"], n: 3});
     expect(await cursor.next(3)).toEqual([{key: "b", value: 2}]);expect(cursor.count).toBe(1);
 });
 it("suppresses baseline events and updates count before delivering live notifications", async () => {
-    const cursor = database.cursor("records"), events = [];
+    const cursor = database.cursor(["records"]), events = [];
     const subscription = cursor.subscribe(event => events.push([event, cursor.count]));
     fixture.emit("child_added", 0, "initial");expect(events).toEqual([]);await flush();
     fixture.emit("child_added", {n: 1}, "a");fixture.emit("child_changed", {n: 2}, "a");fixture.emit("child_removed", {n: 2}, "a");
@@ -227,11 +227,11 @@ it("suppresses baseline events and updates count before delivering live notifica
     expect(subscription.active).toBe(false);expect(fixture.sdk.listeners).toHaveLength(0);
 });
 it("counts independent deliveries and cleans up a failed composed subscription", async () => {
-    const cursor = database.cursor("records"), a = cursor.subscribe(vi.fn()), b = cursor.subscribe(vi.fn());await flush();
+    const cursor = database.cursor(["records"]), a = cursor.subscribe(vi.fn()), b = cursor.subscribe(vi.fn());await flush();
     fixture.emit("child_added", 1);expect(cursor.count).toBe(2);a.unsubscribe();fixture.emit("child_removed", 1);expect(cursor.count).toBe(1);b.unsubscribe();
     const error = new Error("listen failed"), onError = vi.fn();let registered = 0;
     fixture.sdk.on.mockImplementation(() => { if (++registered === 4) throw error; });
-    const composed = database.cursor([{path: "one"}, {path: "two"}], {onError});
+    const composed = database.cursor([{path: ["one"]}, {path: ["two"]}], {onError});
     expect(composed.subscribe(vi.fn())).toBeUndefined();expect(fixture.sdk.listeners).toHaveLength(0);expect(onError).toHaveBeenCalledTimes(1);
 });
 it("inherits source options and deduplicates equivalent custom cursor paths", async () => {
@@ -250,15 +250,15 @@ it("inherits source options and deduplicates equivalent custom cursor paths", as
         }
         const source = new Source();sources.push(source);return source;
     };
-    const cursor = composeCursor([{path: ["records"], order: "desc"}, {path: "records", orderBy: undefined}],
-        {orderBy: "score", order: "asc"}, create, operation => operation());
-    expect(options[0]).toMatchObject({orderBy: "score", order: "desc"});expect(options[1].orderBy).toBeUndefined();
+    const cursor = composeCursor([{path: ["records"], order: "desc"}, {path: ["records"], orderBy: undefined}],
+        {orderBy: ["score"], order: "asc"}, create, operation => operation());
+    expect(options[0]).toMatchObject({orderBy: ["score"], order: "desc"});expect(options[1].orderBy).toBeUndefined();
     expect(await cursor.next(3)).toEqual([{key: "a", value: ["records"]}]);
     expect(cursor.count).toBe(1);expect(sources.map(source => source.count)).toEqual([1, 1]);expect(cursor.position.finished).toBe(true);
 });
 it("fills composition buffers once per source and consumes them without per-record reads", async () => {
     fixture.sdk.once.mockImplementation(ref => Promise.resolve(fixture.snapshot(ref.path === "one" ? {a: 1, c: 3, e: 5} : {b: 2, d: 4, f: 6})));
-    const cursor = database.cursor([{path: "one"}, {path: "two"}]);
+    const cursor = database.cursor([{path: ["one"]}, {path: ["two"]}]);
     expect((await cursor.next(3)).map(entry => entry.key)).toEqual(["a", "b", "c"]);
     expect(cursor.count).toBe(3);
     expect((await cursor.next(3)).map(entry => entry.key)).toEqual(["d", "e", "f"]);
@@ -267,13 +267,13 @@ it("fills composition buffers once per source and consumes them without per-reco
 });
 it("applies date bounds to subscriptions and reports callback/cancellation failures once", async () => {
     const onError = vi.fn(), callback = vi.fn(() => { throw new Error("callback"); });
-    const cursor = database.cursor("records", {startDate: new Date(1000), endDate: new Date(2000), onError});
+    const cursor = database.cursor(["records"], {startDate: new Date(1000), endDate: new Date(2000), onError});
     const subscription = cursor.subscribe(callback);await flush();
     fixture.emit("child_added", 1, dateKey(500, "min"));expect(callback).not.toHaveBeenCalled();
     const inside = dateKey(1500, "min");fixture.emit("child_added", 2, inside);
     expect(callback).toHaveBeenCalledExactlyOnceWith({type: "add", entry: {key: inside, value: 2}});
     expect(cursor.count).toBe(1);
-    expect(onError).toHaveBeenLastCalledWith(expect.objectContaining({message: "callback"}), "cursor.subscribe", {path: "records"});
+    expect(onError).toHaveBeenLastCalledWith(expect.objectContaining({message: "callback"}), "cursor.subscribe", {path: ["records"]});
     const permission = new Error("permission");
     for (const {onError: cancel} of fixture.sdk.listeners) cancel(permission);
     expect(onError).toHaveBeenCalledTimes(2);
@@ -308,7 +308,7 @@ it.each(["asc", "desc"])("fills %s pages while skipping missing nested fields be
     fixture.sdk.once.mockResolvedValueOnce(missing)
         .mockResolvedValueOnce(fixture.snapshot(order === "asc" ? {b: {}, ...valid} : {...valid, a: {}}))
         .mockResolvedValueOnce(fixture.snapshot({}));
-    const cursor = database.cursor("records", {orderBy: ["nested", "score"], order, handle});
+    const cursor = database.cursor(["records"], {orderBy: ["nested", "score"], order, handle});
     const entries = [...await cursor.next(2), ...await cursor.next(2)];
     expect(entries.map(entry => entry.key)).toEqual(order === "asc" ? ["c", "d", "e"] : ["e", "d", "c"]);
     expect(handle.mock.calls.map(([entry]) => entry.key)).toEqual(entries.map(entry => entry.key));
@@ -317,13 +317,13 @@ it.each(["asc", "desc"])("fills %s pages while skipping missing nested fields be
 });
 it.each(["", []])("does not skip falsy whole values with root orderBy %j", async orderBy => {
     fixture.sdk.once.mockResolvedValueOnce(fixture.snapshot({a: false, b: 0, c: ""}));
-    expect(await database.cursor("records", {orderBy}).next(10)).toEqual([
+    expect(await database.cursor(["records"], {orderBy}).next(10)).toEqual([
         {key: "a", value: false}, {key: "b", value: 0}, {key: "c", value: ""}
     ]);
 });
 it("tracks ordered-field appearance and disappearance without initial subscription notifications", async () => {
     const notify = vi.fn();
-    const subscription = database.cursor("records", {orderBy: ["nested", "score"]}).subscribe(notify);
+    const subscription = database.cursor(["records"], {orderBy: ["nested", "score"]}).subscribe(notify);
     fixture.emit("child_added", {nested: {score: 0}}, "existing");
     fixture.emit("child_added", {}, "missing");
     await flush();
@@ -345,7 +345,7 @@ it("omits a replacement that no longer contains the ordered field", async () => 
     fixture.sdk.once.mockResolvedValueOnce(fixture.snapshot({a: {score: 1}}))
         .mockResolvedValueOnce(fixture.snapshot({text: "changed"}, "a"))
         .mockResolvedValueOnce(fixture.snapshot({}));
-    const cursor = database.cursor("records", {orderBy: "score", handle: () => ({text: "changed"})});
+    const cursor = database.cursor(["records"], {orderBy: ["score"], handle: () => ({text: "changed"})});
     expect(await cursor.next()).toEqual([]);
     expect(cursor.count).toBe(0);
 });

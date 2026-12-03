@@ -3,7 +3,7 @@ import resolvePath from "../../common/helpers/resolvePath";
 
 it("describes every unbound field with the same Symbol while keeping the wire path intact", () => {
     const path = ["alerts", "user_id", "alert_id"];
-    expect(parsePath(path)).toEqual({path, literal: false, segments: [
+    expect(parsePath(path)).toEqual({path, segments: [
         {name: "alerts", value: "alerts"},
         {name: "user_id", value: PATH_VARIABLE},
         {name: "alert_id", value: PATH_VARIABLE},
@@ -16,7 +16,7 @@ it("describes every unbound field with the same Symbol while keeping the wire pa
 
 it("preserves fixed values and annotates explicit wildcard aliases", () => {
     const path = ["alerts", {user_id: "u1"}, {alert_id: "{alertId}"}, {field: "new"}];
-    expect(parsePath(path)).toEqual({path, literal: false, segments: [
+    expect(parsePath(path)).toEqual({path, segments: [
         {name: "alerts", value: "alerts"},
         {name: "user_id", value: "u1"},
         {name: "alert_id", value: PATH_VARIABLE, parameter: "alertId"},
@@ -33,7 +33,8 @@ it("keeps literal addresses concrete and normalizes slash separators", () => {
     expect(resolvePath("posts/{post_id}")).toBe("posts/{post_id}");
 });
 
-it.each(["", []])("leaves root acceptance to the operation: %j", path => {
+it("leaves root acceptance to the operation", () => {
+    const path = [];
     expect(parsePath(path).segments).toEqual([]);
     expect(resolvePath(path)).toBe("");
 });

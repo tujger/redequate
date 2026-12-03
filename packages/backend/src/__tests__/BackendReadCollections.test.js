@@ -67,12 +67,12 @@ for (const provider of ["local", "admin"]) describe(provider, () => {
         const {backend} = await setup(provider);
         expect(await backend.request("database.read", ["_activity", "activity_type_id"])).toEqual(records);
         expect(await backend.request("database.read", ["_activity", {activity_type_id: "first"}])).toEqual(records.first);
-        expect(await backend.request("database.read", "_activity/first")).toEqual(records.first);
+        expect(await backend.request("database.read", ["_activity", {activity_type_id: "first"}])).toEqual(records.first);
         expect(await backend.request("database.read", ["_activity", {activity_type_id: "first"}, {value: "value"}])).toBe(1);
-        expect(await backend.request("database.read", "_activity", {orderBy: ["type"], equalTo: "tag.delete"}))
+        expect(await backend.request("database.read", ["_activity"], {orderBy: ["type"], equalTo: "tag.delete"}))
             .toEqual({third: records.third});
         expect(await backend.request("database.read", ["singleton", {settings: "settings"}])).toEqual({theme: "dark"});
-        expect(await backend.request("database.read", "singleton/settings")).toEqual({theme: "dark"});
+        expect(await backend.request("database.read", ["singleton", {settings: "settings"}])).toEqual({theme: "dark"});
     });
 });
 

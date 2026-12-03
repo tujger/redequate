@@ -5,9 +5,9 @@ import DatabaseCursor from "../../common/DatabaseCursor";
 it("normalizes literal and array cursor paths", () => {
     const database = new DatabaseBase();
     const path = ["records", {owner: "a"}, "record_id"];
-    expect(database.cursor("records", {group: "Records"}).path).toBe("records");
-    expect(database.cursor(path).path).toBe("records/a");
-    expect(database.cursor([]).path).toBe("");
+    expect(database.cursor(["records"], {group: "Records"}).path).toEqual(["records"]);
+    expect(database.cursor(path).path).toEqual(["records", {owner: "a"}]);
+    expect(database.cursor([]).path).toEqual([]);
 });
 
 it("passes its backend and database to cursors created from paths", async () => {
@@ -21,7 +21,7 @@ it("passes its backend and database to cursors created from paths", async () => 
         return status.call(this);
     });
     try {
-        const cursor = database.cursor("records");
+        const cursor = database.cursor(["records"]);
         expect((await cursor.status()).state).toBe("ready");
         expect(statusCall).toHaveBeenCalledOnce();
         expect(backend.request).toHaveBeenCalledExactlyOnceWith("database.read", ["_checkpoints", {path: "records"}]);
@@ -32,7 +32,7 @@ it("passes its backend and database to cursors created from paths", async () => 
 
 it("uses readable checkpoint keys without collisions between path segments", async () => {
     const backend = {request: vi.fn().mockResolvedValue(null)};
-    for (const path of ["chats/room-1", ["chats", {chat_id: "room-1"}, "message_id"],
+    for (const path of [["chats", {chat_id: "room-1"}], ["chats", {chat_id: "room-1"}, "message_id"],
         "a:b/c", "a/b:c", "a%3Ab/c", "", "!root"]) {
         expect(await new DatabaseCursor(path, {}, {backend}).status()).toMatchObject({
             userId: null, state: "ready"
@@ -45,7 +45,7 @@ it("uses readable checkpoint keys without collisions between path segments", asy
 
 it("rejects root all() before reading checkpoint status", async () => {
     const backend = {request: vi.fn()};
-    const cursor = new DatabaseCursor("", {}, {backend});
+    const cursor = new DatabaseCursor([], {}, {backend});
     await expect(cursor.all()).rejects.toMatchObject({
         code: "database/invalid-argument",
         message: "Cursor all() requires a non-empty path."

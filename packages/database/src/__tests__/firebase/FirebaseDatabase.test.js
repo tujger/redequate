@@ -45,27 +45,27 @@ it.each(["", []])("rejects root reads without changing root update/delete paths 
     await expect(database.delete(path)).resolves.toBeUndefined();
 });
 it("returns undefined for an absent node and preserves false/zero values", async () => {
-    expect(await database.read("missing")).toBeUndefined();
+    expect(await database.read(["missing"])).toBeUndefined();
     for (const value of [false, 0, ""]) {
         sdk.once.mockResolvedValue(fixture.snapshot(value));
-        expect(await database.read("value")).toBe(value);
+        expect(await database.read(["value"])).toBe(value);
     }
 });
 it("reads all ordered values and applies equality", async () => {
-    await database.read("records", {orderBy: "score"});
+    await database.read(["records"], {orderBy: ["score"]});
     expect(sdk.once.mock.calls.at(-1)[0].query).toEqual({orderByChild: ["score"]});
-    await database.read("records", {orderBy: "flag", equalTo: false});
+    await database.read(["records"], {orderBy: ["flag"], equalTo: false});
     expect(sdk.once.mock.calls.at(-1)[0].query).toEqual({orderByChild: ["flag"], equalTo: [false]});
 });
 it("throws by default and reports effective operation errors once with context", async () => {
     const error = new Error("offline"), onError = vi.fn(), override = vi.fn();
     backend.request.mockRejectedValue(error);
-    await expect(database.update("records/a", () => 1)).rejects.toBe(error);
+    await expect(database.update(["records", "a"], () => 1)).rejects.toBe(error);
     const handled = createService(FirebaseDatabase, {firebase: fixture.firebase, backend, onError});
-    await expect(handled.update("records/a", () => 2)).resolves.toBeUndefined();
-    expect(onError).toHaveBeenCalledExactlyOnceWith(error, "update", {path: "records/a", changes: expect.any(Function)});
-    await handled.delete("records/a", {onError: override});
-    expect(override).toHaveBeenCalledExactlyOnceWith(error, "delete", {path: "records/a"});
+    await expect(handled.update(["records", "a"], () => 2)).resolves.toBeUndefined();
+    expect(onError).toHaveBeenCalledExactlyOnceWith(error, "update", {path: ["records", "a"], changes: expect.any(Function)});
+    await handled.delete(["records", "a"], {onError: override});
+    expect(override).toHaveBeenCalledExactlyOnceWith(error, "delete", {path: ["records", "a"]});
     expect(onError).toHaveBeenCalledTimes(1);
     override.mockClear();
     const updates = {"records/a": 1};
@@ -80,6 +80,6 @@ it("reports create and error-handler failures without recursive handling", async
     const failure = new Error("handler failed");
     sdk.once.mockRejectedValue(new Error("read failed"));
     const handler = vi.fn(() => { throw failure; });
-    await expect(database.read("records", {onError: handler})).rejects.toBe(failure);
+    await expect(database.read(["records"], {onError: handler})).rejects.toBe(failure);
     expect(handler).toHaveBeenCalledTimes(1);
 });

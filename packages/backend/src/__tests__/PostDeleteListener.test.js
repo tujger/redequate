@@ -22,7 +22,7 @@ it("decrements the author's posts then total, deletes children, then images", as
     await listener.onDelete({params, value: {uid: "author", images: ["one", "two"]}});
     expect([...counters]).toEqual([[JSON.stringify(["_counters", {id: "author"}, "posts"]), 2], [JSON.stringify(["_counters", {id: "total"}, "posts"]), 2]]);
     expect(backend.request.mock.calls.filter(([name, target]) => (name === "database.read" || name === "database.delete") && target[0] === "posts")).toEqual([
-        ["database.read", ["posts"], {orderBy: "to", equalTo: "deleted"}],
+        ["database.read", ["posts"], {orderBy: ["to"], equalTo: "deleted"}],
         ["database.delete", ["posts", {post_id: "child"}]],
     ]);
     expect(deleted).toEqual([["posts", {post_id: "child"}]]); expect(images).toEqual(["one", "two"]);

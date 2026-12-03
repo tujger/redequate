@@ -43,9 +43,9 @@ it("patches collections, scoped compound paths, and unindexed singleton fields",
     expect(await database.read(["posts"])).toEqual({p2: {post_id: "p2", title: "B"}});
 });
 
-it("supports root objects and Maps of named Local paths in atomic multi-store patches", async () => {
+it("supports Maps of named Local paths in atomic multi-store patches", async () => {
     const {database, request} = await setup();
-    await request("", {"posts/p1/title": "Original", "meta/maintenance": true});
+    await expect(request([], {"posts/p1/title": "Original"})).rejects.toMatchObject({code: "database/invalid-argument"});
     await request([], new Map([
         [[...post, {title: "title"}], "Changed"],
         [["users_private", {user_id: "u"}, {device_id: "phone"}], {locale: "en"}],
@@ -62,7 +62,7 @@ it("resolves timestamp and increment markers once per committed batch", async ()
     const {database, backend, request} = await setup();
     expect(database.TIMESTAMP).toBe(backend.TIMESTAMP);
     await request(post, {count: 2});
-    await request("", new Map([
+    await request([], new Map([
         [[...post, "count"], backend.increment(3)],
         [[...post, "time"], backend.TIMESTAMP],
         [["singleton", "time"], database.TIMESTAMP]
@@ -81,7 +81,7 @@ it("resolves nested increments and reuses one marker across fields and writes", 
     expect(await database.read(post)).toEqual({post_id: "p1", nested: {left: 3, right: [5]}});
     await request(post, changes);
     expect(await database.read(post)).toEqual({post_id: "p1", nested: {left: 5, right: [7]}});
-    await request("", new Map([
+    await request([], new Map([
         [[...post, "nested", "left"], marker],
         [["singleton", "count"], marker]
     ]));
@@ -172,12 +172,12 @@ it("rejects overlapping paths and preserves the whole batch on unique-index fail
         {name: "id", keypath: "id", options: {unique: true}}, {name: "code", keypath: "code", options: {unique: true}}
     ]};
     const {database, request} = await setup("update-rollback", [audit]);
-    await request("", new Map([[post, {title: "old"}], [["audit", {id: "a"}], {code: "unique"}]]));
+    await request([], new Map([[post, {title: "old"}], [["audit", {id: "a"}], {code: "unique"}]]));
     const log = vi.spyOn(console, "debug").mockImplementation(() => {});
     await expect(request(post, {nested: {}, "nested/child": true})).rejects.toMatchObject({code: "database/invalid-argument"});
-    await expect(request("", new Map([[post, {title: "new"}], [[...post, "title"], "overlap"]])))
+    await expect(request([], new Map([[post, {title: "new"}], [[...post, "title"], "overlap"]])))
         .rejects.toMatchObject({code: "database/invalid-argument"});
-    await expect(request("", new Map([[post, {title: "new"}], [["audit", {id: "b"}], {code: "unique"}]])))
+    await expect(request([], new Map([[post, {title: "new"}], [["audit", {id: "b"}], {code: "unique"}]])))
         .rejects.toMatchObject({name: "ConstraintError"});
     expect(await database.read(post)).toEqual({post_id: "p1", title: "old"});
     expect(await database.read(["audit", {id: "b"}])).toBeUndefined();
@@ -239,7 +239,7 @@ it("validates modes, values and paths without initializing stores or invoking ca
     await expect(new LocalBackend({storageId: "unprepared"}).request("database.update", post, {}))
         .rejects.toMatchObject({name: "NotFoundError"});
     const open = vi.spyOn(globalThis.indexedDB, "open");
-    expect(await request("", {})).toBeNull();
+    expect(await request([], new Map())).toBeNull();
     expect(await request([], new Map())).toBeNull();
     expect(open).not.toHaveBeenCalled();
     expect(backend).toBeInstanceOf(LocalBackend);
@@ -293,7 +293,7 @@ it("validates explicit timestamp mode and rejects timestamps as patches", async 
         await expect(request(path, value, {mode: "timestamp"})).rejects.toMatchObject({code: "database/invalid-argument"});
     }
     await expect(request(path, backend.TIMESTAMP, {mode: "patch"})).rejects.toMatchObject({code: "database/invalid-argument"});
-    await expect(request("", backend.TIMESTAMP)).rejects.toMatchObject({code: "database/invalid-argument"});
+    await expect(request([], backend.TIMESTAMP)).rejects.toMatchObject({code: "database/invalid-argument"});
     await request(path, backend.TIMESTAMP, {mode: "timestamp"});
     expect(await database.read(path)).toEqual(expect.any(Number));
 });
@@ -304,7 +304,7 @@ it("does not log reads or empty patches", async () => {
     const log = vi.spyOn(console, "debug").mockImplementation(() => {});
     await read(post);
     await request(post, {});
-    await request("", new Map());
+    await request([], new Map());
     expect(log).not.toHaveBeenCalled();
 });
 

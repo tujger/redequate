@@ -123,15 +123,15 @@ it("LocalBackend counts stamp creation once, ignores replacement and clears coun
         await database.read(["mutualstamps"]);
         const batch = new Map([["_my", "author"], ["_", "reader"], ["following", "reader"]]
             .map(([type, user]) => [stampPath(type, user), "author"]));
-        await backend.request("database.update", "", batch);
+        await backend.request("database.update", [], batch);
         for (const [type, user] of [["_my", "author"], ["_", "reader"], ["following", "reader"]]) {
             await vi.waitFor(async () => expect(await database.read(counterPath(type, user))).toBe(1));
             expect(await database.read(stampPath(type, user))).toBe("author");
         }
-        await backend.request("database.update", "", batch);
-        await backend.request("database.update", "", new Map([[stampPath("following", "reader"), "replacement"]]));
+        await backend.request("database.update", [], batch);
+        await backend.request("database.update", [], new Map([[stampPath("following", "reader"), "replacement"]]));
         expect(await database.read(counterPath("following", "reader"))).toBe(1);
-        await backend.request("database.update", "", new Map([...batch.keys()].map(path => [path, null])));
+        await backend.request("database.update", [], new Map([...batch.keys()].map(path => [path, null])));
         for (const [type, user] of [["_my", "author"], ["_", "reader"], ["following", "reader"]]) {
             await vi.waitFor(async () => expect(await database.read(counterPath(type, user))).toBeUndefined());
             expect(await database.read(stampPath(type, user))).toBeUndefined();

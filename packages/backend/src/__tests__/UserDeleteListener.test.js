@@ -189,7 +189,7 @@ it("cleans concrete paths through real LocalBackend reads, batches and cursors",
         const database = createLocalDatabase({storageId});
         await database.read(["posts"]);
         const local = new LocalBackend({storageId});
-        await local.request("database.update", "", new Map([
+        await local.request("database.update", [], new Map([
             [["posts", {post_id: "own"}], {uid: "gone"}],
             [["posts", {post_id: "keep"}], {uid: "reader"}],
             [["extra", {extra_id: "own"}], {uid: "gone", id: "keep", type: "like"}],
@@ -286,7 +286,7 @@ it("cleans personal and authored stamps across types through real LocalBackend v
         await database.read(["mutualstamps"]);
         const local = new LocalBackend({storageId});
         const stamp = (type, uid, id) => ["mutualstamps", {mutual_type: type}, {user_id: uid}, {mutual_id: id}];
-        await local.request("database.update", "", new Map([
+        await local.request("database.update", [], new Map([
             [stamp("watching", "gone", "foreign"), "other"],
             [stamp("watching", "gone", "overlap"), "gone"],
             [stamp("watching", "reader", "authored"), "gone"],

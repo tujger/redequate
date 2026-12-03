@@ -104,10 +104,10 @@ it("sends named batch paths as one root request and keeps backend failure handli
     const updates = new Map([[path, {title: "complete"}], [["roles", {user_id: "u"}], null]]);
     backend.request.mockResolvedValue(null);
     expect(await database.update(updates)).toBeUndefined();
-    expect(backend.request).toHaveBeenCalledExactlyOnceWith("database.update", "", updates);
+    expect(backend.request).toHaveBeenCalledExactlyOnceWith("database.update", [], updates);
     backend.request.mockClear();
     await database.update({"posts/p1/title": "new"});
-    expect(backend.request).toHaveBeenCalledExactlyOnceWith("database.update", "", new Map([["posts/p1/title", "new"]]));
+    expect(backend.request).toHaveBeenCalledExactlyOnceWith("database.update", [], new Map([["posts/p1/title", "new"]]));
     const failure = new Error("backend failed"), onError = vi.fn();
     backend.request.mockRejectedValueOnce(failure);
     expect(await database.update(updates, {onError})).toBeUndefined();

@@ -104,7 +104,7 @@ it.each(types)("runs the post %s counters in order", async (type, name) => {
     const calls = backend.request.mock.calls.filter(([method, target]) => method === "database.update" && Array.isArray(target) || method === "database.read" && target[0] === "posts");
     expect(calls).toEqual(type === "update" ? [] : type === "create"
         ? [...changes("total"), ...changes("u")]
-        : [...changes("u"), ...changes("total"), ["database.read", ["posts"], {orderBy: "to", equalTo: "p"}]]);
+        : [...changes("u"), ...changes("total"), ["database.read", ["posts"], {orderBy: ["to"], equalTo: "p"}]]);
 });
 
 it("skips a missing post owner and stops after a failed total counter update", async () => {

@@ -88,7 +88,7 @@ it("updates type records through the real Local creation chain and reads their t
     await vi.waitFor(async () => {
         expect(Object.keys(await database.read(["activity"]))).toHaveLength(2);
     });
-    const cursor = database.cursor(["_activity", "activity_type_id"], {orderBy: "type", equalTo: "tag.create"});
+    const cursor = database.cursor(["_activity", "activity_type_id"], {orderBy: ["type"], equalTo: "tag.create"});
     expect(await cursor.next(10)).toEqual([{key, value: {activity_type_id: key, type: "tag.create", value: expect.any(Number)}}]);
     const records = await database.read(["_activity"]);
     expect(Object.keys(records)).toHaveLength(2);

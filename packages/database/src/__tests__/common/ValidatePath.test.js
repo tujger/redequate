@@ -1,7 +1,7 @@
 import validatePath from "../../common/helpers/validatePath";
 import DatabaseCursor from "../../common/DatabaseCursor";
 
-it.each(["", [], "profile/name", ["profile", "name"], ["records", {id: "a"}],
+it.each([[], ["profile", "name"], ["records", {id: "a"}],
     ["records", {_: "ordinary"}],
     [Object.assign(Object.create(null), {field: "name"})]].map(path => ({path})))(
     "validates without changing the path: %j", ({path}) => {
@@ -12,7 +12,7 @@ it.each(["", [], "profile/name", ["profile", "name"], ["records", {id: "a"}],
     }
 );
 
-it.each([undefined, null, 1, {}, [""], [null], [1], [{}], [{id: ""}], [{"": "a"}],
+it.each([undefined, null, 1, "", "profile/name", {}, [""], [null], [1], [{}], [{id: ""}], [{"": "a"}],
     [{id: "a", second: "b"}], [{id: "a", _: false}], [{id: "a", _: {level: 2}}], [{id: 1}], [{_: true}], [new Date()], new Array(1),
     [Object.assign({id: "a"}, {[Symbol("extra")]: "b"})]].map(path => ({path})))(
     "rejects invalid path formats: %j", ({path}) => {

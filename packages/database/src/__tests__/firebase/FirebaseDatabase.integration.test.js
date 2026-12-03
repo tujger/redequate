@@ -7,7 +7,8 @@ import {discoverPostScenario} from "../common/discoverPostScenario";
 
 // UNKNOWN: this generic integration fixture has no declared record-key field;
 // plain string children also verify compatibility with existing callers.
-const path = "database_test";
+const collection = "database_test";
+const path = [collection];
 it("reads a newly published root post and finds it again after returning to Discover", async () => {
     await discoverPostScenario(database, path);
 });
@@ -18,7 +19,7 @@ afterEach(() => {
         else subscription.remove();
     }
 });
-const seed = value => set(ref(sdkDatabase, path), value);
+const seed = value => set(ref(sdkDatabase, collection), value);
 it("keeps Activity identity and type values separate in reads and cursors", async () => {
     const records = {
         first: {activity_type_id: "first", type: "same", value: 1},
@@ -28,10 +29,10 @@ it("keeps Activity identity and type values separate in reads and cursors", asyn
     };
     await seed(records);
     expect(await database.read(path)).toEqual(records);
-    expect(await database.read([path, {activity_type_id: "first"}])).toEqual(records.first);
+    expect(await database.read([...path, {activity_type_id: "first"}])).toEqual(records.first);
     expect(await readAll(database.cursor(path))).toEqual(Object.entries(records).sort(([a], [b]) => a.localeCompare(b))
         .map(([key, value]) => ({key, value})));
-    expect((await readAll(database.cursor(path, {orderBy: "type", equalTo: "same"})))
+    expect((await readAll(database.cursor(path, {orderBy: ["type"], equalTo: "same"})))
         .map(({key}) => key)).toEqual(["first", "same", "second"]);
 });
 async function readAll(cursor, size = 10) {
@@ -48,7 +49,7 @@ async function subscribe(cursor, listener) {
     const subscription = cursor.subscribe(listener);
     subscriptions.push(subscription);
     // A value event is queued after the baseline child events on the same query.
-    await readSnapshot(ref(sdkDatabase, path));
+    await readSnapshot(ref(sdkDatabase, collection));
     await Promise.resolve();
     return subscription;
 }
@@ -56,25 +57,25 @@ async function subscribe(cursor, listener) {
 it("reads/writes/deletes real nodes and applies partial and mu ltipath updates", async () => {
     await database.update([path, "record"], () => ({name: "A", retained: true}));
     await database.update([path, "record"], {name: "B"});
-    expect(await database.read([path, {record: "record"}])).toEqual({name: "B", retained: true});
-    await database.update({[`${path}/record/name`]: "C", [`${path}/other`]: 0});
+    expect(await database.read([...path, {record: "record"}])).toEqual({name: "B", retained: true});
+    await database.update({[`${collection}/record/name`]: "C", [`${collection}/other`]: 0});
     await database.update(new Map([[[path, "record", "retained"], null], [[path, "created", "enabled"], false]]));
     expect(await database.read(path)).toEqual({record: {name: "C"}, other: 0, created: {enabled: false}});
     await database.delete([path, "record"]); await database.delete([path, "record"]);
-    expect(await database.read([path, {record: "record"}])).toBeUndefined();
+    expect(await database.read([...path, {record: "record"}])).toBeUndefined();
 });
 it("saves by generated key and rejects duplicate creation", async () => {
     const key = await database.create([path, "id"], {name: "created"});
-    await expect(database.create([path, {id: key}], {name: "overwritten"})).rejects.toMatchObject({code: "database/conflict"});
-    expect(await database.read([path, {id: key}])).toEqual({name: "created"});
+    await expect(database.create([...path, {id: key}], {name: "overwritten"})).rejects.toMatchObject({code: "database/conflict"});
+    expect(await database.read([...path, {id: key}])).toEqual({name: "created"});
     await expect(database.create([path, "id"], undefined)).rejects.toMatchObject({code: "database/invalid-argument"});
     const retryKey = await database.create([path, "id"], {timestamp: database.TIMESTAMP, count: 2});
-    expect(await database.read([path, {id: retryKey}])).toMatchObject({timestamp: expect.any(Number), count: 2});
+    expect(await database.read([...path, {id: retryKey}])).toMatchObject({timestamp: expect.any(Number), count: 2});
 });
 it.each(["asc", "desc"])("reads all 83 equal-valued records in %s pages", async order => {
     const values = Object.fromEntries(Array.from({length: 83}, (_, index) => [`key-${String(index).padStart(3, "0")}`, {type: "Join us", index}]));
     await seed({...values, unrelated: {type: "Other", index: 100}});
-    const cursor = database.cursor(path, {orderBy: "type", equalTo: "Join us", order});
+    const cursor = database.cursor(path, {orderBy: ["type"], equalTo: "Join us", order});
     const entries = await readAll(cursor);
     const keys = Object.keys(values); if (order === "desc") keys.reverse();
     expect(entries.map(entry => entry.key)).toEqual(keys);
@@ -83,7 +84,7 @@ it.each(["asc", "desc"])("reads all 83 equal-valued records in %s pages", async 
 });
 it.each(["asc", "desc"])("continues correctly after the %s boundary record is deleted", async order => {
     await seed({a: {type: "same"}, b: {type: "same"}, c: {type: "same"}, d: {type: "same"}, e: {type: "same"}});
-    const cursor = database.cursor(path, {orderBy: "type", equalTo: "same", order});
+    const cursor = database.cursor(path, {orderBy: ["type"], equalTo: "same", order});
     const first = await cursor.next(2);
     await database.delete([path, first.at(-1).key]);
     const rest = await readAll(cursor, 2);
@@ -92,7 +93,7 @@ it.each(["asc", "desc"])("continues correctly after the %s boundary record is de
 it("uses prefix, explicit numeric bounds, nested ordering and value equality", async () => {
     await seed({a: {nested: {name: "Alice"}, score: 0}, b: {nested: {name: "Alina"}, score: 1}, c: {nested: {name: "Bob"}, score: 2}});
     expect((await readAll(database.cursor(path, {orderBy: ["nested", "name"], start: "Al"}))).map(entry => entry.key)).toEqual(["a", "b"]);
-    expect((await readAll(database.cursor(path, {orderBy: "score", start: 0, end: 1}))).map(entry => entry.key)).toEqual(["a", "b"]);
+    expect((await readAll(database.cursor(path, {orderBy: ["score"], start: 0, end: 1}))).map(entry => entry.key)).toEqual(["a", "b"]);
     await seed({a: false, b: true, c: false});
     expect(await readAll(database.cursor(path, {equalTo: false}))).toEqual([{key: "a", value: false}, {key: "c", value: false}]);
 });
@@ -101,7 +102,7 @@ it("combines date key bounds with ordering by a different field", async () => {
     await seed({[before]: {score: 0}, [first]: {score: 2}, [second]: {score: 1}, [after]: {score: 3}});
     const options = {startDate: new Date(2000), endDate: new Date(3000)};
     expect((await readAll(database.cursor(path, options))).map(entry => entry.key)).toEqual([first, second]);
-    expect((await readAll(database.cursor(path, {...options, orderBy: "score"}), 1)).map(entry => entry.key)).toEqual([second, first]);
+    expect((await readAll(database.cursor(path, {...options, orderBy: ["score"]}), 1)).map(entry => entry.key)).toEqual([second, first]);
 });
 it("isolates handler mutations, deletes, replaces and resolves server timestamp values", async () => {
     await seed({a: {n: 1}, b: {n: 2}, c: {n: 3}});
@@ -113,11 +114,11 @@ it("isolates handler mutations, deletes, replaces and resolves server timestamp 
         }
     });
     expect(await readAll(cursor, 2)).toEqual([{key: "a", value: {n: 1}}, {key: "c", value: {n: 30, timestamp: expect.any(Number)}}]);
-    expect(await database.read([path, {a: "a"}])).toEqual({n: 1}); expect(await database.read([path, {b: "b"}])).toBeUndefined(); expect(cursor.count).toBe(2);
+    expect(await database.read([...path, {a: "a"}])).toEqual({n: 1}); expect(await database.read([...path, {b: "b"}])).toBeUndefined(); expect(cursor.count).toBe(2);
 });
 it("deduplicates overlapping paths after each source handles its own records", async () => {
     await seed({a: {score: 1}, b: {score: 2}, c: {score: 3}}); const handle = vi.fn();
-    const cursor = database.cursor([{path, start: 1, end: 2}, {path, start: 2, end: 3}], {orderBy: "score", handle});
+    const cursor = database.cursor([{path, start: 1, end: 2}, {path, start: 2, end: 3}], {orderBy: ["score"], handle});
     const entries = await readAll(cursor, 2);
     expect(entries.map(entry => entry.key).sort()).toEqual(["a", "b", "c"]); expect(cursor.count).toBe(3); expect(handle).toHaveBeenCalledTimes(4);
 });
@@ -152,7 +153,7 @@ it("normalizes listener events and stops them on remove", async () => {
 });
 it("passes permission errors to onError with operation context", async () => {
     const onError = vi.fn();
-    await expect(database.read("database_denied", {onError})).resolves.toBeUndefined();
+    await expect(database.read(["database_denied"], {onError})).resolves.toBeUndefined();
     expect(onError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({code: "PERMISSION_DENIED"}), "read", {path: "database_denied", equalTo: undefined, orderBy: undefined});
 });
 
@@ -189,14 +190,14 @@ it("atomically increments through update callbacks and returns committed values"
     const results = await Promise.all(Array.from({length: 12}, () =>
         database.update([path, "counter"], value => (value ?? 0) + 1)));
     expect(results.slice().sort((a, b) => a - b)).toEqual(Array.from({length: 12}, (_, index) => index + 1));
-    expect(await database.read([path, {counter: "counter"}])).toBe(12);
+    expect(await database.read([...path, {counter: "counter"}])).toBe(12);
     expect(await database.update([path, "counter"], () => undefined)).toBe(12);
-    expect(await database.read([path, {counter: "counter"}])).toBe(12);
+    expect(await database.read([...path, {counter: "counter"}])).toBe(12);
     expect(await database.update([path, "counter"], () => null)).toBeNull();
     await expect(database.update([path, "counter"], async () => 99)).rejects.toMatchObject({code: "database/invalid-argument"});
-    expect(await database.read([path, {counter: "counter"}])).toBeUndefined();
+    expect(await database.read([...path, {counter: "counter"}])).toBeUndefined();
     expect(await database.update([path, "counter"], () => null)).toBeNull();
-    expect(await database.read([path, {counter: "counter"}])).toBeUndefined();
+    expect(await database.read([...path, {counter: "counter"}])).toBeUndefined();
 });
 it.each(["asc", "desc"])("skips absent ordered fields across real %s page boundaries", async order => {
     await seed({a: {}, b: {text: "missing"}, c: {nested: {score: false}}, d: {nested: {score: 0}}, e: {nested: {score: ""}}});
@@ -235,6 +236,6 @@ it("excludes missing, negative and nonnumeric visits from the active numeric ran
         text: {visit: "5"},
         object: {visit: {value: 5}}
     });
-    expect((await readAll(database.cursor(path, {orderBy: "visit", start: 0, end: Number.MAX_SAFE_INTEGER, order: "desc"})))
+    expect((await readAll(database.cursor(path, {orderBy: ["visit"], start: 0, end: Number.MAX_SAFE_INTEGER, order: "desc"})))
         .map(entry => entry.key)).toEqual(["maximum", "active", "zero"]);
 });

@@ -21,7 +21,7 @@ it("returns a live composed cursor with sequential pages and position", async ()
     for (const [post_id, to] of [["a", 3], ["b", 1], ["c", 2]]) {
         await database.create(["posts", {post_id}], {to});
     }
-    const cursor = await backend.request("database.cursor", path, {orderBy: "to"});
+    const cursor = await backend.request("database.cursor", path, {orderBy: ["to"]});
     expect(cursor).toBeInstanceOf(ComposedDatabaseCursor);
     expect((await cursor.next(1)).map(({key}) => key)).toEqual(["b"]);
     expect((await cursor.next(2)).map(({key}) => key)).toEqual(["c", "a"]);
@@ -35,7 +35,7 @@ it("supports filters and keeps storageId scopes independent", async () => {
     await first.database.create(["posts", {post_id: "a"}], {to: "parent"});
     await first.database.create(["posts", {post_id: "b"}], {to: "other"});
     await second.database.create(["posts", {post_id: "c"}], {to: "parent"});
-    const options = {orderBy: "to", equalTo: "parent", order: "desc"};
+    const options = {orderBy: ["to"], equalTo: "parent", order: "desc"};
     const a = await first.backend.request("database.cursor", path, options);
     const b = await second.backend.request("database.cursor", path, options);
     expect(await a.next(10)).toEqual([{key: "a", value: {post_id: "a", to: "parent"}}]);
@@ -74,7 +74,7 @@ it.each(["throw", "reject"])("propagates a %s from backend handle and stops the 
 });
 it("delivers live subscription events and stops after unsubscribe", async () => {
     const {backend, database} = await setup();
-    const cursor = await backend.request("database.cursor", path, {orderBy: "to", start: 2});
+    const cursor = await backend.request("database.cursor", path, {orderBy: ["to"], start: 2});
     const events = [];
     const subscription = cursor.subscribe(event => events.push(event));
     try {
@@ -101,9 +101,9 @@ it("composes query descriptions and fresh cursors with pagination and deduplicat
     for (const [post_id, to] of [["a", 1], ["b", 1], ["c", 2]]) {
         await database.create(["posts", {post_id}], {to});
     }
-    const first = await backend.request("database.cursor", path, {orderBy: "to", equalTo: 1});
+    const first = await backend.request("database.cursor", path, {orderBy: ["to"], equalTo: 1});
     const cursor = await backend.request("database.cursor", [first,
-        {path, orderBy: "to", start: 1}]);
+        {path, orderBy: ["to"], start: 1}]);
     expect((await cursor.next(2)).map(row => row.key)).toEqual(["a", "b"]);
     expect((await cursor.next(2)).map(row => row.key)).toEqual(["c"]);
     expect(cursor.position.finished).toBe(true);

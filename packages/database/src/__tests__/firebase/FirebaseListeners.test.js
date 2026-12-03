@@ -11,7 +11,7 @@ beforeEach(() => {
 });
 it("normalizes value/child events and removes the exact registered callbacks", () => {
     const onChange = vi.fn(), onChildAdd = vi.fn(), onChildChange = vi.fn(), onChildRemove = vi.fn();
-    const listener = database.addEventListener(["records"], {onChange, onChildAdd, onChildChange, onChildRemove, orderBy: "score"});
+    const listener = database.addEventListener(["records"], {onChange, onChildAdd, onChildChange, onChildRemove, orderBy: ["score"]});
     const registrations = [...fixture.sdk.listeners];
     expect(registrations.map(item => item.type)).toEqual(["value", "child_added", "child_changed", "child_removed"]);
     expect(registrations.find(item => item.type === "child_added").ref.query).toEqual({orderByKey: []});
@@ -31,31 +31,31 @@ it("normalizes value/child events and removes the exact registered callbacks", (
 });
 it("keeps independent listeners and reports callback/SDK cancellation errors", () => {
     const first = vi.fn(), second = vi.fn(), onError = vi.fn();
-    const a = database.addEventListener("records", {onChildAdd: first});
-    const b = database.addEventListener("records", {onChildAdd: second});
+    const a = database.addEventListener(["records"], {onChildAdd: first});
+    const b = database.addEventListener(["records"], {onChildAdd: second});
     a.remove();fixture.emit("value", null);fixture.emit("child_added", 1, "a");
     expect(first).not.toHaveBeenCalled();expect(second).toHaveBeenCalledOnce();b.remove();
     const error = new Error("callback");
-    const listener = database.addEventListener("records", {onChildChange: () => { throw error; }, onError});
+    const listener = database.addEventListener(["records"], {onChildChange: () => { throw error; }, onError});
     fixture.emit("child_changed", 2, "b");
-    expect(onError).toHaveBeenLastCalledWith(error, "addEventListener.onChildChange", {path: "records", entry: {key: "b", value: 2}});
+    expect(onError).toHaveBeenLastCalledWith(error, "addEventListener.onChildChange", {path: ["records"], entry: {key: "b", value: 2}});
     const cancelled = new Error("permission");fixture.sdk.listeners[0].onError(cancelled);
-    expect(onError).toHaveBeenLastCalledWith(cancelled, "addEventListener", {path: "records", orderBy: undefined});
+    expect(onError).toHaveBeenLastCalledWith(cancelled, "addEventListener", {path: ["records"], orderBy: undefined});
     listener.remove();
 });
 it("rejects nonfunction handlers and cleans up partial registration failures", () => {
-    expect(() => database.addEventListener("records", {onChildAdd: true})).toThrow();
+    expect(() => database.addEventListener(["records"], {onChildAdd: true})).toThrow();
     expect(fixture.sdk.listeners).toHaveLength(0);
     const error = new Error("cannot listen"), onError = vi.fn();
     fixture.sdk.on.mockImplementationOnce(() => {}).mockImplementationOnce(() => { throw error; });
-    expect(database.addEventListener("records", {onChange: vi.fn(), onChildAdd: vi.fn(), onError})).toBeUndefined();
+    expect(database.addEventListener(["records"], {onChange: vi.fn(), onChildAdd: vi.fn(), onError})).toBeUndefined();
     expect(fixture.sdk.listeners).toHaveLength(0);
-    expect(onError).toHaveBeenCalledExactlyOnceWith(error, "addEventListener", {path: "records", orderBy: undefined});
+    expect(onError).toHaveBeenCalledExactlyOnceWith(error, "addEventListener", {path: ["records"], orderBy: undefined});
 });
 
 it("buffers events until the initial boundary and applies Firebase numeric key order", () => {
     const added = vi.fn();
-    const listener = database.addEventListener("records", {onChildAdd: added});
+    const listener = database.addEventListener(["records"], {onChildAdd: added});
     fixture.emit("child_added", 1, "2");
     fixture.emit("child_added", 2, "11");
     expect(added).not.toHaveBeenCalled();
@@ -76,7 +76,7 @@ it("buffers events until the initial boundary and applies Firebase numeric key o
 
 it("uses numeric ordering for signed and padded child keys", () => {
     const added = vi.fn();
-    database.addEventListener("records", {onChildAdd: added});
+    database.addEventListener(["records"], {onChildAdd: added});
     fixture.emit("value", {"-2": true, "2": true});
     fixture.emit("child_added", true, "02");
     fixture.emit("child_added", true, "-1");
@@ -85,20 +85,20 @@ it("uses numeric ordering for signed and padded child keys", () => {
 
 it("emits additions from an initially empty collection and drops buffered events on removal", () => {
     const added = vi.fn();
-    const listener = database.addEventListener("records", {onChildAdd: added});
+    const listener = database.addEventListener(["records"], {onChildAdd: added});
     fixture.emit("value", null);
     fixture.emit("child_added", 1, "a");
     expect(added).toHaveBeenCalledExactlyOnceWith({key: "a", value: 1});
     listener.remove();
     const pending = vi.fn();
-    database.addEventListener("records", {onChildAdd: pending}).remove();
+    database.addEventListener(["records"], {onChildAdd: pending}).remove();
     fixture.emit("value", null);
     expect(pending).not.toHaveBeenCalled();
 });
 
 it("treats a write included in the first value snapshot as baseline even if its child event was buffered", () => {
     const added = vi.fn();
-    database.addEventListener("records", {onChildAdd: added});
+    database.addEventListener(["records"], {onChildAdd: added});
     fixture.emit("child_added", 1, "a");
     fixture.emit("value", {a: 1});
     expect(added).not.toHaveBeenCalled();
@@ -108,7 +108,7 @@ it("treats a write included in the first value snapshot as baseline even if its 
 
 it("buffers a child delivered before the first value callback when absent from that snapshot", () => {
     const added = vi.fn();
-    database.addEventListener("records", {onChildAdd: added});
+    database.addEventListener(["records"], {onChildAdd: added});
     fixture.emit("child_added", 2, "b");
     fixture.emit("value", {a: 1});
     expect(added).toHaveBeenCalledExactlyOnceWith({key: "b", value: 2});
@@ -117,7 +117,7 @@ it("buffers a child delivered before the first value callback when absent from t
 it("registers a discover notification listener on its own path, separate from posts", () => {
     const added = vi.fn();
     const removed = vi.fn();
-    const listener = database.addEventListener("discover/viewer", {
+    const listener = database.addEventListener(["discover", {viewer: "viewer"}], {
         onChildAdd: added,
         onChildRemove: removed
     });

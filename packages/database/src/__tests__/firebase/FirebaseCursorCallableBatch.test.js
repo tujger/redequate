@@ -32,9 +32,9 @@ it("leaves direct FirebaseBackendClient.request Map and object payloads unchange
             [["posts", {post_id: "one"}, "done"], true],
             ["meta/maintenance", false],
         ]);
-        await backend.request("database.update", "", mapBatch);
+        await backend.request("database.update", [], mapBatch);
         const objectBatch = {"posts/two/done": true};
-        await backend.request("database.update", "", objectBatch);
+        await backend.request("database.update", [], objectBatch);
         expect(callablePayloads).toEqual([["", mapBatch], ["", objectBatch]]);
         expect(callablePayloads[0][1]).toBe(mapBatch);
         expect(callablePayloads[1][1]).toBe(objectBatch);

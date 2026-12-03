@@ -65,7 +65,7 @@ it("validates direct backend-delete and root batch-update paths before opening s
     const open = vi.spyOn(globalThis.indexedDB, "open");
     const path = ["posts", {post_id: "p1"}, {}];
     await expect(backend.request("database.delete", path)).rejects.toMatchObject({code: "database/invalid-argument"});
-    await expect(backend.request("database.update", "", new Map([[path, null]])))
+    await expect(backend.request("database.update", [], new Map([[path, null]])))
         .rejects.toMatchObject({code: "database/invalid-argument"});
     expect(open).not.toHaveBeenCalled();
 });

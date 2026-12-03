@@ -90,15 +90,15 @@ it("passes native increments to set without reading or interpreting them", async
     expect(reference("_counters/p/likes").transaction).not.toHaveBeenCalled();
 });
 
-it.each(["", []])("applies root object batches with update for %j", async path => {
-    const changes = {"posts/p1": {text: "new"}, "roles/u1": null};
-    expect(await backend.request("database.update", path, changes)).toBeNull();
-    expect(reference("").update).toHaveBeenCalledExactlyOnceWith(changes);
+it("rejects a root object batch", async () => {
+    await expect(backend.request("database.update", [], {"posts/p1": {text: "new"}}))
+        .rejects.toMatchObject({code: "database/invalid-argument"});
+    expect(reference("").update).not.toHaveBeenCalled();
 });
 
 it("normalizes named Map paths for one root batch", async () => {
     const marker = backend.increment(1);
-    expect(await backend.request("database.update", "", new Map([
+    expect(await backend.request("database.update", [], new Map([
         [["posts", {post_id: "p1"}], {text: "new"}],
         [["_counters", {id: "total"}, "posts"], marker],
     ]))).toBeNull();
@@ -117,10 +117,10 @@ it.each([
     ["database.create", ["posts", "post_id"], null], ["database.create", ["posts", "post_id"], []],
     ["database.create", ["posts", {post_id: "bad/key"}], {}],
     ["database.create", ["posts", "post_id"], {}, {}],
-    ["database.update", "posts/p1"], ["database.update", "posts/p1", {}, {mode: "unknown"}],
-    ["database.update", "", false], ["database.update", "", []],
-    ["database.read"], ["database.read", "posts/p1", {unexpected: true}],
-    ["database.delete"], ["database.delete", "posts/p1", null],
+    ["database.update", ["posts", {post_id: "p1"}]], ["database.update", ["posts", {post_id: "p1"}], {}, {mode: "unknown"}],
+    ["database.update", [], false], ["database.update", [], []],
+    ["database.read"], ["database.read", ["posts", {post_id: "p1"}], {unexpected: true}],
+    ["database.delete"], ["database.delete", ["posts", {post_id: "p1"}], null],
 ])("rejects malformed arguments %j without writing", async (...args) => {
     await expect(backend.request(...args)).rejects.toMatchObject({code: "database/invalid-argument"});
     for (const ref of references.values()) {
@@ -138,10 +138,10 @@ it.each(["database.transaction", "database.watch", "unknown", "toString"])("reje
 });
 
 it.each([
-    ["database.create", "transaction", [["posts", {post_id: "p1"}], {text: "new"}]],
-    ["database.update", "set", [["posts", {post_id: "p1"}], {text: "new"}]],
-    ["database.read", "get", [["posts", {post_id: "p1"}]]],
-    ["database.delete", "remove", [["posts", {post_id: "p1"}]]],
+    ["database.create", ["transaction"], [["posts", {post_id: "p1"}], {text: "new"}]],
+    ["database.update", ["set"], [["posts", {post_id: "p1"}], {text: "new"}]],
+    ["database.read", ["get"], [["posts", {post_id: "p1"}]]],
+    ["database.delete", ["remove"], [["posts", {post_id: "p1"}]]],
 ])("propagates SDK failures from %s", async (name, method, args) => {
     const failure = new Error("SDK unavailable");
     reference("posts/p1")[method].mockRejectedValueOnce(failure);
@@ -173,15 +173,15 @@ it("runs ExtraListener through Admin reads, native counter writes and alert crea
 
 it("conditionally replaces values with stable tokens and returns fresh data on conflicts", async () => {
     records.set("posts/p1", {a: 1, b: 2});
-    const snapshot = await backend.request("database.update", "posts/p1", null, {mode: "read"});
+    const snapshot = await backend.request("database.update", ["posts", {post_id: "p1"}], null, {mode: "read"});
     expect(snapshot).toEqual({value: {a: 1, b: 2}, etag: expect.any(String)});
     records.set("posts/p1", {b: 2, a: 1});
-    expect(await backend.request("database.update", "posts/p1", 3, {mode: "replace", etag: snapshot.etag}))
+    expect(await backend.request("database.update", ["posts", {post_id: "p1"}], 3, {mode: "replace", etag: snapshot.etag}))
         .toEqual({committed: true, value: 3});
-    const conflict = await backend.request("database.update", "posts/p1", 99, {mode: "replace", etag: snapshot.etag});
+    const conflict = await backend.request("database.update", ["posts", {post_id: "p1"}], 99, {mode: "replace", etag: snapshot.etag});
     expect(conflict).toEqual({committed: false, value: 3, etag: expect.any(String)});
     expect(records.get("posts/p1")).toBe(3);
-    expect(await backend.request("database.update", "posts/p1", null, {mode: "replace", etag: conflict.etag}))
+    expect(await backend.request("database.update", ["posts", {post_id: "p1"}], null, {mode: "replace", etag: conflict.etag}))
         .toEqual({committed: true, value: null});
     expect(reference("posts/p1").set).not.toHaveBeenCalled();
 });
@@ -200,7 +200,7 @@ it.each([
 it("warms a cold transaction cache and retains only its own listener until commit", async () => {
     records.set("posts/p1", 7);
     const ref = reference("posts/p1");
-    const snapshot = await backend.request("database.update", "posts/p1", null, {mode: "read"});
+    const snapshot = await backend.request("database.update", ["posts", {post_id: "p1"}], null, {mode: "read"});
     let cached = null;
     const listeners = new Set([() => {}]);
     ref.on.mockImplementation((event, callback) => {
@@ -218,7 +218,7 @@ it("warms a cold transaction cache and retains only its own listener until commi
         records.set("posts/p1", next);
         return {committed: true, snapshot: {val: () => next}};
     });
-    expect(await backend.request("database.update", "posts/p1", 8, {mode: "replace", etag: snapshot.etag}))
+    expect(await backend.request("database.update", ["posts", {post_id: "p1"}], 8, {mode: "replace", etag: snapshot.etag}))
         .toEqual({committed: true, value: 8});
     expect(ref.transaction).toHaveBeenCalledTimes(1);
     expect(ref.off).toHaveBeenCalledExactlyOnceWith("value", ref.on.mock.calls[0][1]);
@@ -229,14 +229,14 @@ it("warms a cold transaction cache and retains only its own listener until commi
 it.each(["commit", "conflict", "subscribe-error", "subscribe-throw", "transaction-error"])(
     "releases the temporary value listener after %s", async outcome => {
         records.set("posts/p1", 1);
-        const snapshot = await backend.request("database.update", "posts/p1", null, {mode: "read"});
+        const snapshot = await backend.request("database.update", ["posts", {post_id: "p1"}], null, {mode: "read"});
         const ref = reference("posts/p1");
         const error = new Error("SDK failed");
         if (outcome === "conflict") records.set("posts/p1", 2);
         if (outcome === "subscribe-error") ref.on.mockImplementation((event, callback, reject) => reject(error));
         if (outcome === "subscribe-throw") ref.on.mockImplementation(() => { throw error; });
         if (outcome === "transaction-error") ref.transaction.mockRejectedValue(error);
-        const result = backend.request("database.update", "posts/p1", 9, {mode: "replace", etag: snapshot.etag});
+        const result = backend.request("database.update", ["posts", {post_id: "p1"}], 9, {mode: "replace", etag: snapshot.etag});
         if (outcome.includes("error") || outcome.includes("throw")) await expect(result).rejects.toBe(error);
         else expect((await result).committed).toBe(outcome === "commit");
         expect(ref.off).toHaveBeenCalledExactlyOnceWith("value", ref.on.mock.calls[0][1]);

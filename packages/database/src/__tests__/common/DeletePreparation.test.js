@@ -11,7 +11,6 @@ vi.mock("firebase/functions", () => ({
 
 beforeEach(() => vi.clearAllMocks());
 const path = ["posts", {post_id: "p1"}];
-const address = provider => provider === "firebase" ? "posts/p1" : path;
 const forProvider = (provider, backend, onError) => provider === "firebase"
     ? createService(FirebaseDatabase, {firebase: {app: {}}, backend, onError})
     : createService(LocalDatabase, {backend, onError});
@@ -25,8 +24,8 @@ describe.each(["local", "firebase"])("%s delete preparation", provider => {
         vi.stubGlobal("indexedDB", {open});
         try {
             expect(await database.delete(path)).toBeUndefined();
-            expect(superDelete).toHaveBeenCalledExactlyOnceWith(address(provider));
-            expect(backend.request).toHaveBeenCalledExactlyOnceWith("database.delete", address(provider));
+            expect(superDelete).toHaveBeenCalledExactlyOnceWith(path);
+            expect(backend.request).toHaveBeenCalledExactlyOnceWith("database.delete", path);
             expect(path).toEqual(["posts", {post_id: "p1"}]);
             expect(open).not.toHaveBeenCalled();
             expect(getFunctions).not.toHaveBeenCalled();
@@ -75,12 +74,13 @@ describe.each(["local", "firebase"])("%s delete preparation", provider => {
         } finally { vi.unstubAllGlobals(); }
     });
 
-    it.each(["", []].map(path => ({path})))("keeps provider-specific root deletion rules for $path", async ({path}) => {
+    it("keeps provider-specific root deletion rules for []", async () => {
+        const path = [];
         const backend = {request: vi.fn().mockResolvedValue(null)};
         const database = forProvider(provider, backend);
         if (provider === "firebase") {
             expect(await database.delete(path)).toBeUndefined();
-            expect(backend.request).toHaveBeenCalledExactlyOnceWith("database.delete", "");
+            expect(backend.request).toHaveBeenCalledExactlyOnceWith("database.delete", []);
         } else {
             await expect(database.delete(path)).rejects.toMatchObject({code: "database/invalid-argument"});
             expect(backend.request).not.toHaveBeenCalled();

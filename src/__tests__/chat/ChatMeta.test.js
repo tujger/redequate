@@ -23,7 +23,7 @@ it("fetches only the latest message ordered by created", async () => {
     await chat.fetch();
     expect(database.read).not.toHaveBeenCalled();
     expect(database.cursor).toHaveBeenCalledExactlyOnceWith(
-        ["chats", {chat_id: "chat-1"}, "message_id"], {orderBy: "created", order: "desc"}
+        ["chats", {chat_id: "chat-1"}, "message_id"], {orderBy: ["created"], order: "desc"}
     );
     expect(next).toHaveBeenCalledExactlyOnceWith(1);
     expect(chat.lastMessage).toBe(newer);
@@ -64,7 +64,7 @@ it("watches new messages, visits and member removal on their respective paths", 
     expect(database.addEventListener.mock.calls.map(([path]) => path)).toEqual([
         ["chats", {chat_id: "chat-1"}, "message_id"], ["chats", {chat_id: "chat-1"}, {message_id: "!meta"}, {members: "members"}],
     ]);
-    expect(subscriptions[0].handlers).toEqual({onChildAdd: expect.any(Function), orderBy: "created"});
+    expect(subscriptions[0].handlers).toEqual({onChildAdd: expect.any(Function), orderBy: ["created"]});
     const message = {created: 20, text: "newer"};
     subscriptions[0].emit("onChildAdd", {key: "b", value: message});
     expect(chat.lastMessage).toBe(message);

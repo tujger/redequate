@@ -44,7 +44,7 @@ const setup = () => {
 it("writes all changes and status in one Firebase backend batch", async () => {
     const {backend, sdk, page, records} = setup();
     sdk.once.mockResolvedValueOnce(page([["a", {text: "a"}], ["b", {text: "b"}]]));
-    const cursor = await backend.request("database.cursor", "records", {
+    const cursor = await backend.request("database.cursor", ["records"], {
         id: "firebase-all", handle: ({key}) => key === "a" ? null : {text: "changed"}
     });
     expect(await cursor.status()).toMatchObject({state: "ready", count: 0, checkpoint: null});
@@ -76,7 +76,7 @@ it.each(["asc", "desc"])("returns the existing cursor and pages %s across equal 
     sdk.once.mockResolvedValueOnce(page([["a", data], ["b", data]]))
         .mockResolvedValueOnce(page(order === "asc" ? [["b", data], ["c", data]] : [["0", data], ["a", data]]))
         .mockResolvedValueOnce(page([]));
-    const cursor = await backend.request("database.cursor", ["records", "record_id"], {orderBy: "rank", order});
+    const cursor = await backend.request("database.cursor", ["records", "record_id"], {orderBy: ["rank"], order});
     expect(cursor).toBeInstanceOf(ComposedDatabaseCursor);
     expect((await cursor.next(2)).map(({key}) => key)).toEqual(order === "asc" ? ["a", "b"] : ["b", "a"]);
     expect((await cursor.next(1)).map(({key}) => key)).toEqual(order === "asc" ? ["c"] : ["0"]);
@@ -87,7 +87,7 @@ it.each(["asc", "desc"])("returns the existing cursor and pages %s across equal 
 });
 it("applies equality filters and returns an empty cursor", async () => {
     const {backend, queries} = setup();
-    const cursor = await backend.request("database.cursor", "records", {orderBy: "to", equalTo: "parent"});
+    const cursor = await backend.request("database.cursor", ["records"], {orderBy: ["to"], equalTo: "parent"});
     expect(await cursor.next(10)).toEqual([]);
     expect(queries).toContainEqual({name: "equalTo", args: ["parent"]});
     expect(cursor.position.finished).toBe(true);
@@ -97,7 +97,7 @@ it.each([false, true])("persists handle replacement/deletion through the same ba
     records.set("records/a", {text: "before"});
     sdk.once.mockResolvedValueOnce(page([["a", {text: "before"}]]));
     const request = vi.spyOn(backend, "request");
-    const cursor = await backend.request("database.cursor", "records", {handle: () => remove ? null : {text: "after"}});
+    const cursor = await backend.request("database.cursor", ["records"], {handle: () => remove ? null : {text: "after"}});
     expect(await cursor.next(1)).toEqual(remove ? [] : [{key: "a", value: {text: "after"}}]);
     expect(records.get("records/a")).toEqual(remove ? null : {text: "after"});
     expect(request.mock.calls.filter(([name]) => name === "database.update")).toHaveLength(2);
@@ -107,10 +107,10 @@ it.each([false, true])("persists handle replacement/deletion through the same ba
 it("propagates read failures even with onError", async () => {
     const {backend, sdk} = setup(); const error = new Error("read failed");
     sdk.once.mockRejectedValue(error);
-    const cursor = await backend.request("database.cursor", "records");
+    const cursor = await backend.request("database.cursor", ["records"]);
     await expect(cursor.next(1)).rejects.toBe(error);
     const onError = vi.fn();
-    const withHandler = await backend.request("database.cursor", "records", {onError});
+    const withHandler = await backend.request("database.cursor", ["records"], {onError});
     await expect(withHandler.next(1)).rejects.toBe(error);
     expect(onError).not.toHaveBeenCalled();
 });
@@ -123,7 +123,7 @@ it.each([[], ["records", {}, true], [null], ["records", null], ["records", {orde
 
 it("passes range endpoints to Admin queries", async () => {
     const {backend, queries} = setup();
-    const cursor = await backend.request("database.cursor", "records", {orderBy: "rank", start: 2, end: 4});
+    const cursor = await backend.request("database.cursor", ["records"], {orderBy: ["rank"], start: 2, end: 4});
     await cursor.next(3);
     expect(queries).toContainEqual({name: "startAt", args: [2]});
     expect(queries).toContainEqual({name: "endAt", args: [4]});
@@ -132,9 +132,9 @@ it("passes range endpoints to Admin queries", async () => {
 it("composes Admin query descriptions and fresh cursors with deduplication", async () => {
     const {backend, sdk, page, queries} = setup();
     const path = ["records", "record_id"];
-    const first = await backend.request("database.cursor", path, {orderBy: "rank", equalTo: 1});
+    const first = await backend.request("database.cursor", path, {orderBy: ["rank"], equalTo: 1});
     const cursor = await backend.request("database.cursor", [first,
-        {path, orderBy: "rank", equalTo: 2}]);
+        {path, orderBy: ["rank"], equalTo: 2}]);
     sdk.once.mockResolvedValueOnce(page([["a", {rank: 1}], ["b", {rank: 1}]]))
         .mockResolvedValueOnce(page([["a", {rank: 1}], ["c", {rank: 2}]]));
     expect((await cursor.next(4)).map(row => row.key)).toEqual(["a", "b", "c"]);
@@ -181,10 +181,10 @@ it("keeps the provider database separate from the Admin SDK database", async () 
     const {backend, database: sdk} = setup();
     const database = new DatabaseBase();
     backend.setDatabase(database);
-    const source = new FirebaseCursorServer("records", {}, {backend, database});
+    const source = new FirebaseCursorServer(["records"], {}, {backend, database});
     expect(source._database).toBe(database);
     sdk.ref.mockClear();
-    const cursor = await backend.request("database.cursor", "records");
+    const cursor = await backend.request("database.cursor", ["records"]);
     expect(backend._database).toBe(database);
     expect(sdk.ref).not.toHaveBeenCalled();
     expect(await cursor.next(1)).toEqual([]);
@@ -196,8 +196,8 @@ it("filters by date keys before invoking handle and leaves undefined replacement
     const after = dateKey(new Date(2500), "min");
     sdk.once.mockResolvedValueOnce(page([[before, {rank: 1}], [inside, {rank: 2}], [after, {rank: 3}]]));
     const handle = vi.fn(() => undefined), request = vi.spyOn(backend, "request");
-    const cursor = await backend.request("database.cursor", "records", {
-        orderBy: "rank", startDate: new Date(1000), endDate: new Date(2000), handle,
+    const cursor = await backend.request("database.cursor", ["records"], {
+        orderBy: ["rank"], startDate: new Date(1000), endDate: new Date(2000), handle,
     });
     expect(await cursor.next(10)).toEqual([{key: inside, value: {rank: 2}}]);
     expect(handle).toHaveBeenCalledExactlyOnceWith({key: inside, value: {rank: 2}});
@@ -208,7 +208,7 @@ it("continues past object sort values without passing objects as Admin query bou
     sdk.once.mockResolvedValueOnce(page([["a", {n: 1}]]))
         .mockResolvedValueOnce(page([["a", {n: 1}], ["b", {n: 2}]]))
         .mockResolvedValueOnce(page([["a", {n: 1}], ["b", {n: 2}]]));
-    const cursor = await backend.request("database.cursor", "records", {orderBy: ""});
+    const cursor = await backend.request("database.cursor", ["records"], {orderBy: []});
     expect((await cursor.next(1)).map(row => row.key)).toEqual(["a"]);
     expect((await cursor.next(1)).map(row => row.key)).toEqual(["b"]);
     expect(await cursor.next(1)).toEqual([]);
@@ -229,7 +229,7 @@ it("retries the same buffered record after a handle failure", async () => {
     const error = new Error("handle failed"), onError = vi.fn();
     const handle = vi.fn().mockRejectedValueOnce(error).mockResolvedValue(undefined);
     const request = vi.spyOn(backend, "request");
-    const cursor = await backend.request("database.cursor", "records", {handle, onError});
+    const cursor = await backend.request("database.cursor", ["records"], {handle, onError});
     await expect(cursor.next(2)).rejects.toBe(error);
     expect(cursor.count).toBe(0);
     expect(onError).not.toHaveBeenCalled();
@@ -245,7 +245,7 @@ it.each(["throw", "reject"])("propagates a %s from Admin handle and stops the pa
         return Promise.reject(error);
     });
     const request = vi.spyOn(backend, "request");
-    const cursor = await backend.request("database.cursor", "records", {handle});
+    const cursor = await backend.request("database.cursor", ["records"], {handle});
     await expect(cursor.next(2)).rejects.toBe(error);
     expect(handle).toHaveBeenCalledTimes(1);
     expect(cursor.count).toBe(0);

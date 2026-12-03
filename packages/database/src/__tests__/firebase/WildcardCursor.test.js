@@ -13,14 +13,14 @@ for (const provider of ["firebase", "admin"]) it(`${provider} discovers branches
     let cursor;
     if (provider === "firebase") {
         fixture.sdk.once.mockImplementation(async ref => snapshot(ref.path));
-        cursor = new FirebaseDatabase({firebase: fixture.firebase}).cursor(pattern, {orderBy: "uid", equalTo: "u"});
+        cursor = new FirebaseDatabase({firebase: fixture.firebase}).cursor(pattern, {orderBy: ["uid"], equalTo: "u"});
     } else {
         const database = {ref: address => {
             const reference = {get: async () => snapshot(address), once: async () => snapshot(address)};
             for (const method of ["orderByChild", "orderByValue", "orderByKey", "equalTo", "startAt", "endAt", "limitToFirst", "limitToLast"]) reference[method] = () => reference;
             return reference;
         }};
-        cursor = new FirebaseCursorServer(pattern, {orderBy: "uid", equalTo: "u"},
+        cursor = new FirebaseCursorServer(pattern, {orderBy: ["uid"], equalTo: "u"},
             {backend: {getDatabaseInstance: () => database}});
     }
     expect(await cursor.next(1)).toEqual([{key: "r1", params: {mutual_type: "a"}, value: {uid: "u", id: "a"}}]);
@@ -81,7 +81,7 @@ it("reports only completed frontend all() pages after a handler failure", async 
         .filter(([key]) => !ref.query.startAt || key >= ref.query.startAt[0])
         .slice(0, ref.query.limitToFirst?.[0] ?? 4))));
     const error = new Error("failed on fourth entry");
-    const cursor = new FirebaseCursorClient("records", {
+    const cursor = new FirebaseCursorClient(["records"], {
         handle: ({key, value}) => {
             if (key === "d") throw error;
             return value * 10;
@@ -117,7 +117,7 @@ it.each([{path: ""}, {path: "/"}, {path: []}])("rejects Firebase all() at the ro
 it("includes the checkpoint branch in normal Firebase root pages", async () => {
     const fixture = createFirebase();
     fixture.sdk.once.mockResolvedValue(fixture.snapshot({_checkpoints: {records: {count: 1}}, records: {a: 1}}));
-    const cursor = new FirebaseCursorClient("", {}, {firebase: fixture.firebase});
+    const cursor = new FirebaseCursorClient([], {}, {firebase: fixture.firebase});
     expect((await cursor.next(2)).map(({key}) => key)).toEqual(["_checkpoints", "records"]);
 });
 
@@ -128,7 +128,7 @@ it("uses the shared all() checkpoint rules without writing frontend status", asy
     fixture.sdk.once.mockImplementation(async ref => fixture.snapshot(Object.fromEntries(Object.entries(rows)
         .filter(([key]) => !ref.query.startAt || key >= ref.query.startAt[0])
         .slice(0, ref.query.limitToFirst?.[0] ?? 2))));
-    const makeCursor = () => new FirebaseCursorClient("records", {}, {backend, firebase: fixture.firebase});
+    const makeCursor = () => new FirebaseCursorClient(["records"], {}, {backend, firebase: fixture.firebase});
     const checkpoint = {index: 0, key: "a", finished: false};
     expect(await makeCursor().all(10, checkpoint)).toBe(1);
     const current = makeCursor();

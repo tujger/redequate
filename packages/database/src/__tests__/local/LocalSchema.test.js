@@ -81,7 +81,7 @@ it("adds declared indexes without rewriting records or changing native primary k
     }}});
     const after = await database.read(["audit", {audit_id: "a"}]);
     expect(after).toEqual(before);
-    expect(await database.read(["audit", {category: "books"}], {orderBy: "category", equalTo: "books"}))
+    expect(await database.read(["audit", {category: "books"}], {orderBy: ["category"], equalTo: "books"}))
         .toEqual({a: before});
     let connection = await openDatabase("schema-add-index");
     const version = connection.version;
@@ -126,7 +126,7 @@ it("upgrades an existing database and resumes a checkpoint by path with a new cu
     (await openDatabase(storageId, legacy)).close();
 
     const backend = new LocalBackend({storageId});
-    await backend.request("database.update", "", new Map([
+    await backend.request("database.update", [], new Map([
         [["chats", {chat_id: "room-1"}, {message_id: "a"}], {text: "first"}],
         [["chats", {chat_id: "room-1"}, {message_id: "b"}], {text: "second"}]
     ]));
@@ -165,7 +165,7 @@ it("uses a compound Local record path for both next() and all() through the back
     (await openDatabase(storageId)).close();
     const backend = new LocalBackend({storageId});
     const record = ["chats", {chat_id: "room-1"}, {message_id: "a"}];
-    await backend.request("database.update", "", new Map([[record, {text: "original"}]]));
+    await backend.request("database.update", [], new Map([[record, {text: "original"}]]));
     const request = vi.spyOn(backend, "request");
     const path = ["chats", {chat_id: "room-1"}];
 
@@ -176,7 +176,7 @@ it("uses a compound Local record path for both next() and all() through the back
 
     expect(request).toHaveBeenCalledWith("database.update", record, null, {mode: "read"});
     const batch = request.mock.calls.find(([name, path, value]) =>
-        name === "database.update" && path === "" && value instanceof Map);
+        name === "database.update" && !path.length && value instanceof Map);
     expect([...batch[2].keys()]).toEqual([record, ["_checkpoints", {path: "chats:room-1"}]]);
     expect(await backend.request("database.read", record)).toMatchObject({text: "all"});
 });

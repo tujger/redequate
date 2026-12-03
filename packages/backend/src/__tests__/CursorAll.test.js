@@ -37,7 +37,7 @@ it("reads ready without writing and commits multi-page changes with status", asy
     expect(status.updatedAt).toBeGreaterThanOrEqual(status.startedAt);
     expect(status.finishedAt).toBeGreaterThanOrEqual(status.startedAt);
     const batches = request.mock.calls.filter(([name]) => name === "database.update");
-    expect(batches.every(([, path, changes]) => path === "" && changes instanceof Map &&
+    expect(batches.every(([, path, changes]) => !path.length && changes instanceof Map &&
         [...changes.keys()].some(key => Array.isArray(key) && key[0] === "meta"))).toBe(true);
     expect(batches.flatMap(([, , changes]) => [...changes.keys()])).toContainEqual(["posts", {post_id: "b"}]);
 });
@@ -110,7 +110,7 @@ it("rejects a changed checkpoint before applying the page batch", async () => {
     const external = {checkpoint: {index: 0, key: "external", finished: false}, count: 1,
         startedAt: 1, updatedAt: 1, finishedAt: null, state: "running"};
     const running = await cursor({handle: async ({value}) => {
-        await backend.request("database.update", "", new Map([[["meta", {setting: "cursor:all-posts"}], external]]));
+        await backend.request("database.update", [], new Map([[["meta", {setting: "cursor:all-posts"}], external]]));
         return {...value, text: "changed"};
     }});
     await expect(running.all(1)).rejects.toMatchObject({code: "database/invalid-argument"});

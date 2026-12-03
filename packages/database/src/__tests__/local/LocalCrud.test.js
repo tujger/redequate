@@ -83,14 +83,14 @@ it("stores one small document in unindexed stores and updates properties without
     expect(stored.rows).toEqual([{...document, _id: 1}]);
     await database.delete(["singleton", "maintenance"]);
     expect(await database.read(["singleton", "maintenance"])).toBeUndefined();
-    await expect(database.read(["singleton"], {orderBy: "settings"})).rejects.toMatchObject({code: "database/invalid-argument"});
+    await expect(database.read(["singleton"], {orderBy: ["settings"]})).rejects.toMatchObject({code: "database/invalid-argument"});
 });
 
 it("rejects undeclared searches instead of introducing fallback indexes", async () => {
     const {database} = await setup();
     await database.create(["posts", {post_id: "p1"}], {title: "A"});
     await expect(database.read(["posts", {title: "A"}])).rejects.toMatchObject({code: "database/invalid-argument"});
-    await expect(database.read(["posts"], {orderBy: "title"})).rejects.toMatchObject({code: "database/invalid-argument"});
+    await expect(database.read(["posts"], {orderBy: ["title"]})).rejects.toMatchObject({code: "database/invalid-argument"});
     expect((await raw("native", "posts")).indexes).toEqual(["post_id", "to", "uid"]);
 });
 
