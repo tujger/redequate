@@ -3,17 +3,12 @@ import applyUpdate from "../helpers/applyUpdate";
 import validatePath from "../helpers/validatePath";
 
 export default async function update(backend, path, changes) {
-    const batch = typeof path !== "string" && !Array.isArray(path);
-    if (batch) {
-        if (path === null || typeof path !== "object") {
-            invalid("Batch updates require an object or Map.");
-        }
-        const entries = path instanceof Map ? [...path] : Object.entries(path);
-        for (const [target, value] of entries) {
+    if (path instanceof Map) {
+        for (const [target, value] of path) {
             validatePath(target);
             if (value instanceof Function) invalid("Batch updates do not accept callbacks.");
         }
-        await backend.request("database.update", "", path);
+        await backend.request("database.update", [], path);
         return;
     }
     validatePath(path);
