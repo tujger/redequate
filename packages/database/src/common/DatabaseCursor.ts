@@ -5,14 +5,14 @@ import type BackendBase from "../../../backend/src/common/BackendBase";
 import type DatabaseBase from "./DatabaseBase";
 import type {
     DatabaseEntry, DatabaseGroupEntry, DatabaseCursorEvent, DatabaseCursorPosition,
-    DatabaseCursorSubscription, DatabaseCursorOptions, DatabasePath, DatabaseValue, CursorStatus
+    DatabaseCursorSubscription, DatabaseCursorOptions, DatabasePathSegment, DatabaseValue, CursorStatus
 } from "./DatabaseTypes";
 
-type RecordPathResolver = (branch: DatabasePath, key: string) => DatabasePath | Promise<DatabasePath>;
+type RecordPathResolver = (branch: DatabasePathSegment[], key: string) => DatabasePathSegment[] | Promise<DatabasePathSegment[]>;
 
 interface AllOptions {
     recordPath?: RecordPathResolver;
-    commitPage?: (status: CursorStatus, changes: Map<DatabasePath, DatabaseValue>) => Promise<void>;
+    commitPage?: (status: CursorStatus, changes: Map<DatabasePathSegment[], DatabaseValue>) => Promise<void>;
     saveStatus?: (status: CursorStatus) => Promise<void>;
 }
 
@@ -20,7 +20,7 @@ interface AllOptions {
 export default class DatabaseCursor {
     readonly #id: string;
     readonly #options: Readonly<DatabaseCursorOptions>;
-    readonly #path?: DatabasePath;
+    readonly #path?: DatabasePathSegment[];
     protected readonly _database?: DatabaseBase;
     protected readonly _backend?: BackendBase;
     protected _started = false;
@@ -30,7 +30,7 @@ export default class DatabaseCursor {
     protected _position: DatabaseCursorPosition = Object.freeze({index: -1, key: undefined, finished: false});
 
     constructor(
-        path?: DatabasePath,
+        path?: DatabasePathSegment[],
         options: DatabaseCursorOptions & { id?: string } = {},
         {backend, database}: { backend?: BackendBase; database?: DatabaseBase } = {}
     ) {
@@ -82,7 +82,7 @@ export default class DatabaseCursor {
         return this.#id;
     }
 
-    get path(): DatabasePath | undefined {
+    get path(): DatabasePathSegment[] | undefined {
         return this.#path;
     }
 
@@ -94,7 +94,7 @@ export default class DatabaseCursor {
         return this.#options.order!;
     }
 
-    get orderBy(): DatabasePath | undefined {
+    get orderBy(): DatabasePathSegment[] | undefined {
         return this.#options.orderBy;
     }
 
@@ -202,6 +202,7 @@ export default class DatabaseCursor {
         {recordPath, commitPage, saveStatus}: AllOptions = {}
     ): Promise<number> {
         validateAllArguments(size, checkpoint);
+        if (this.#path?.length === 0) fail("database/invalid-argument", "Cursor all() requires a non-empty path.");
         if (this.#path === undefined || (!commitPage && !this._backend)) {
             fail("database/invalid-argument", "Cursor pages require a path and backend.");
         }
@@ -260,7 +261,7 @@ export default class DatabaseCursor {
         }
     }
 
-    #statusPath(): DatabasePath {
+    #statusPath(): DatabasePathSegment[] {
         return ["meta", {setting: `cursor:${this.id}`}];
     }
 
@@ -296,9 +297,9 @@ export default class DatabaseCursor {
 
     async #readAllPage(size: number, recordPath?: RecordPathResolver): Promise<{
         count: number;
-        changes: Map<DatabasePath, DatabaseValue>
+        changes: Map<DatabasePathSegment[], DatabaseValue>
     }> {
-        const changes = new Map<DatabasePath, DatabaseValue>();
+        const changes = new Map<DatabasePathSegment[], DatabaseValue>();
         const original = this.handle;
         const wrapped = original ? async (entry: DatabaseEntry) => {
             const replacement = await original(entry);
@@ -316,13 +317,13 @@ export default class DatabaseCursor {
         return {count: page.filter(entry => "value" in entry).length, changes};
     }
 
-    async #writeAllPage(status: CursorStatus, changes: Map<DatabasePath, DatabaseValue>): Promise<void> {
+    async #writeAllPage(status: CursorStatus, changes: Map<DatabasePathSegment[], DatabaseValue>): Promise<void> {
         const {checkpoint} = status;
         changes.set(this.#statusPath(), {
             ...status,
             checkpoint: checkpoint ? {...checkpoint, key: checkpoint.key ?? null} : null
         } as unknown as DatabaseValue);
-        await this._backend!.request("database.update", "", changes);
+        await this._backend!.request("database.update", [], changes);
     }
 
     async #writeAllFailure(
@@ -359,7 +360,7 @@ export default class DatabaseCursor {
     }
 }
 
-function resolveRecordBranch(path: DatabasePath, params: DatabaseEntry["params"]): DatabasePath {
+function resolveRecordBranch(path: DatabasePathSegment[], params: DatabaseEntry["params"]): DatabasePathSegment[] {
     if (!params || !Array.isArray(path)) return path;
     return path.map((segment, index) => {
         if (index === 0 || index === path.length - 1) return segment;
