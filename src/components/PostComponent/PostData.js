@@ -190,7 +190,7 @@ export const PostData = function ({allowedExtras = ["like"], database, type = "p
             const id_uid = `${_id}_${uid}`;
             const value = await database.read(["extra", "extra_id"], {
                 equalTo: id_uid,
-                orderBy: "id_uid",
+                orderBy: ["id_uid"],
             });
             _extras = {};
             Object.entries(value || {}).forEach(([key, val]) => {
