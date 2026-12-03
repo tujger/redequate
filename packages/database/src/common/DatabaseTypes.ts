@@ -3,11 +3,6 @@ import type {DatabaseOrder} from "./DatabaseOrder";
 
 /** A literal name or one string-valued field. */
 export type DatabasePathSegment = string | {[key: string]: string};
-/**
- * Reads require a non-empty path. Their trailing array string names an identity
- * field; concrete branches use named segments. Cursors may use '' or [] for root.
- */
-export type DatabasePath = string | DatabasePathSegment[];
 export type DatabaseValue = null | boolean | number | string | DatabaseValue[] | {[key: string]: DatabaseValue};
 export type DatabaseQueryValue = null | boolean | number | string;
 export type DatabaseErrorHandler = (error: unknown, reason: string, context: Record<string, unknown>) => void;
@@ -35,7 +30,7 @@ export interface DatabaseListenerOptions extends DatabaseOptions {
     onChildAdd?: (entry: DatabaseEntry) => void;
     onChildChange?: (entry: DatabaseEntry) => void;
     onChildRemove?: (entry: DatabaseEntry) => void;
-    orderBy?: DatabasePath;
+    orderBy?: DatabasePathSegment[];
 }
 
 export interface DatabaseReadOptions extends DatabaseOptions {
@@ -43,7 +38,7 @@ export interface DatabaseReadOptions extends DatabaseOptions {
     equalTo?: DatabaseQueryValue;
     /** Defaults to ascending order. */
     order?: DatabaseOrder;
-    orderBy?: DatabasePath;
+    orderBy?: DatabasePathSegment[];
     /** Inclusive query bounds. */
     start?: DatabaseQueryValue;
     end?: DatabaseQueryValue;
@@ -69,7 +64,7 @@ export interface CursorStatus {
     state: "ready" | "running" | "failed";
     error?: {code: string; message: string};
     /** Proposed changes from completed pages of a browser all() run. */
-    updates?: Map<DatabasePath, DatabaseValue>;
+    updates?: Map<DatabasePathSegment[], DatabaseValue>;
 }
 
 export interface DatabaseCursorEvent {
