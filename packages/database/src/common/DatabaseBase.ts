@@ -5,8 +5,10 @@ import DatabaseCursor from "./DatabaseCursor";
 import createRecord from "./methods/create";
 import updateRecord from "./methods/update";
 import deleteRecord from "./methods/delete";
+import rebuild from "./methods/rebuild";
+import repair from "./methods/repair";
 import type {
-    DatabasePath, DatabaseValue, DatabaseOptions,
+    DatabasePathSegment, DatabaseValue, DatabaseOptions,
     DatabaseErrorHandler,
     DatabaseListenerOptions, DatabaseReadOptions, DatabaseCursorOptions
 } from "./DatabaseTypes";
@@ -14,7 +16,7 @@ import type {
 export {DatabaseCursor};
 export {DatabaseOrder} from "./DatabaseOrder";
 export type {
-    DatabasePathSegment, DatabasePath, DatabaseValue, DatabaseEntry,
+    DatabasePathSegment, DatabaseValue, DatabaseEntry,
     DatabaseErrorHandler, DatabaseQueryValue,
     DatabaseGroupEntry, DatabaseCursorPosition, DatabaseCursorEvent,
     DatabaseOptions, DatabaseListenerOptions, DatabaseReadOptions,
@@ -94,7 +96,7 @@ export default class DatabaseBase {
     }
 
     addEventListener(
-        path: DatabasePath,
+        path: DatabasePathSegment[],
         options: DatabaseListenerOptions = {},
         subscribe: (callbacks: DatabaseListenerOptions) => {
             remove(): void
@@ -146,19 +148,19 @@ export default class DatabaseBase {
     }
 
     /** Atomically creates an absent record and returns its permanent key. The synchronous callback receives generated IDs in path order, or the final key when all IDs are supplied. */
-    async create(path: DatabasePath, valueOrCallback: DatabaseValue | ((...keys: string[]) => DatabaseValue)): Promise<string | undefined> {
+    async create(path: DatabasePathSegment[], valueOrCallback: DatabaseValue | ((...keys: string[]) => DatabaseValue)): Promise<string | undefined> {
         return createRecord(this._backend, path, valueOrCallback);
     }
 
     /**
      * Reads a non-empty path. The final string of an array names the collection
      * identity field (omitted from the Firebase address). Use named segments for
-     * concrete records/fields, e.g. {email: "email"}; string paths stay literal.
+     * concrete records/fields, e.g. {email: "email"}.
      * Query options apply to children of the resolved address.
      */
-    read(path: DatabasePath, options: DatabaseReadOptions & { shallow: true }): Promise<string[] | undefined>;
-    read(path: DatabasePath, options?: DatabaseReadOptions): Promise<DatabaseValue | undefined>;
-    async read(path: DatabasePath, options: DatabaseReadOptions = {}): Promise<DatabaseValue | undefined> {
+    read(path: DatabasePathSegment[], options: DatabaseReadOptions & { shallow: true }): Promise<string[] | undefined>;
+    read(path: DatabasePathSegment[], options?: DatabaseReadOptions): Promise<DatabaseValue | undefined>;
+    async read(path: DatabasePathSegment[], options: DatabaseReadOptions = {}): Promise<DatabaseValue | undefined> {
         return notImplemented("read")
     }
 
@@ -168,25 +170,33 @@ export default class DatabaseBase {
      * returns the resulting value, deletes on null, and leaves storage unchanged on undefined.
      * The callback receives a copy; mutations without a returned value are discarded.
      */
-    update(path: DatabasePath, callback: (value: DatabaseValue) => DatabaseValue | void, options?: DatabaseOptions): Promise<DatabaseValue | undefined>;
-    update(path: DatabasePath, changes: Record<string, DatabaseValue>, options?: DatabaseOptions): Promise<void>;
-    update(updates: Map<DatabasePath, DatabaseValue> | Record<string, DatabaseValue>, options?: DatabaseOptions): Promise<void>;
-    async update(path: DatabasePath | Map<DatabasePath, DatabaseValue> | Record<string, DatabaseValue>, changes?: Record<string, DatabaseValue> | ((value: DatabaseValue) => DatabaseValue | void) | DatabaseOptions, options: DatabaseOptions = {}): Promise<DatabaseValue | void> {
+    update(path: DatabasePathSegment[], callback: (value: DatabaseValue) => DatabaseValue | void, options?: DatabaseOptions): Promise<DatabaseValue | undefined>;
+    update(path: DatabasePathSegment[], changes: Record<string, DatabaseValue>, options?: DatabaseOptions): Promise<void>;
+    update(updates: Map<DatabasePathSegment[], DatabaseValue>, options?: DatabaseOptions): Promise<void>;
+    async update(path: DatabasePathSegment[] | Map<DatabasePathSegment[], DatabaseValue>, changes?: Record<string, DatabaseValue> | ((value: DatabaseValue) => DatabaseValue | void) | DatabaseOptions, options: DatabaseOptions = {}): Promise<DatabaseValue | void> {
         return updateRecord(this._backend, path, changes);
     }
 
     /** Absent records also succeed. */
-    async delete(path: DatabasePath, options: DatabaseOptions = {}): Promise<void> {
+    async delete(path: DatabasePathSegment[], options: DatabaseOptions = {}): Promise<void> {
         return deleteRecord(this._backend, path);
+    }
+
+    async rebuild(path: DatabasePathSegment[]): Promise<unknown> {
+        return rebuild(this._backend, path);
+    }
+
+    async repair(path: DatabasePathSegment[]): Promise<unknown> {
+        return repair(this._backend, path);
     }
 
     /**
      * Array cursor paths capture bare string segments after the collection. Named
-     * segments fix values; literal string paths retain immediate-child traversal.
+     * segments fix values.
      * The final capture is key; preceding captures are entry.params. Intermediate
      * captures support next/handle, not subscribe.
      */
-    cursor(path: DatabasePath, options: DatabaseCursorOptions = {}): DatabaseCursor {
+    cursor(path: DatabasePathSegment[], options: DatabaseCursorOptions = {}): DatabaseCursor {
         return new DatabaseCursor(path, options, {backend: this._backend, database: this});
     }
 
