@@ -1,10 +1,9 @@
 import {fail} from "../../../../common";
-import type {DatabasePath} from "../DatabaseTypes";
+import type {DatabasePathSegment} from "../DatabaseTypes";
 
-export default function validatePath(path: unknown): asserts path is DatabasePath {
-    if (typeof path === "string") return;
+export default function validatePath(path: unknown): asserts path is DatabasePathSegment[] {
     if (!Array.isArray(path)) {
-        fail("database/invalid-argument", "Expected a string or an array of path segments.");
+        fail("database/invalid-argument", "Expected an array of path segments.");
         return;
     }
     for (const segment of path) {
