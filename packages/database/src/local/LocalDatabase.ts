@@ -3,7 +3,7 @@ import {fail} from "../../../common";
 import {LOCAL_DATABASE_NAME} from "../../../common/src/localDatabase";
 import DatabaseBase from "../common/DatabaseBase";
 import type {
-    DatabasePath, DatabaseValue, DatabaseOptions,
+    DatabasePathSegment, DatabaseValue, DatabaseOptions,
     DatabaseListenerOptions, DatabaseReadOptions, DatabaseCursorOptions
 } from "../common/DatabaseTypes";
 import {composeCursor} from "../common/ComposedDatabaseCursor";
@@ -61,14 +61,13 @@ export default class LocalDatabase extends DatabaseBase {
         return applySchema(this.storageId, schema, this.#context.schema);
     }
 
-    addEventListener(path: DatabasePath, options: DatabaseListenerOptions = {}) {
+    addEventListener(path: DatabasePathSegment[], options: DatabaseListenerOptions = {}) {
         return super.addEventListener(path, options,
             callbacks => addEventListener(this.#context, path, callbacks));
     }
 
     cursor(path: Parameters<DatabaseBase["cursor"]>[0], options: DatabaseCursorOptions = {}) {
-        const pathIsDatabasePath = typeof path === "string" || (path instanceof Array &&
-            (path.length === 0 || typeof path[0] === "string"));
+        const pathIsDatabasePath = path instanceof Array && (path.length === 0 || typeof path[0] === "string");
         const queries = path instanceof Array && !pathIsDatabasePath ? path : [{path}];
         const effective = options === null || typeof options !== "object" || options instanceof Array
             ? options
@@ -77,21 +76,21 @@ export default class LocalDatabase extends DatabaseBase {
             (sourcePath, sourceOptions) => new LocalCursor(sourcePath,
                 {...sourceOptions, onError: sourceOptions?.onError ?? this.onError},
                 {backend: this._backend, database: this, context: this.#context}),
-            this.run.bind(this), path, pathIsDatabasePath ? () => parsePath(path as DatabasePath, "collection").address : undefined);
+            this.run.bind(this), path, pathIsDatabasePath ? () => parsePath(path as DatabasePathSegment[], "collection").effectivePath : undefined);
     }
 
-    async create(path: DatabasePath, value: Parameters<DatabaseBase["create"]>[1]): Promise<string | undefined> {
+    async create(path: DatabasePathSegment[], value: Parameters<DatabaseBase["create"]>[1]): Promise<string | undefined> {
         return createRecord(path, value, this.run.bind(this), this._backend);
     }
 
-    async delete(path: DatabasePath, options: DatabaseOptions = {}): Promise<void> {
+    async delete(path: DatabasePathSegment[], options: DatabaseOptions = {}): Promise<void> {
         return deleteRecord(path, options, this.run.bind(this), super.delete.bind(this));
     }
 
-    read(path: DatabasePath, options: DatabaseReadOptions & {shallow: true}): Promise<string[] | undefined>;
-    read(path: DatabasePath, options?: DatabaseReadOptions): Promise<DatabaseValue | undefined>;
-    async read(path: DatabasePath, options: DatabaseReadOptions = {}): Promise<DatabaseValue | undefined> {
-        if (path === "" || (Array.isArray(path) && !path.length)) {
+    read(path: DatabasePathSegment[], options: DatabaseReadOptions & {shallow: true}): Promise<string[] | undefined>;
+    read(path: DatabasePathSegment[], options?: DatabaseReadOptions): Promise<DatabaseValue | undefined>;
+    async read(path: DatabasePathSegment[], options: DatabaseReadOptions = {}): Promise<DatabaseValue | undefined> {
+        if (Array.isArray(path) && !path.length) {
             invalid("read requires a non-empty path.");
         }
         return this.run(async () => {
@@ -112,14 +111,14 @@ export default class LocalDatabase extends DatabaseBase {
         });
     }
 
-    async readSubtree(path: DatabasePath, options: DatabaseOptions = {}): Promise<DatabaseValue | undefined> {
+    async readSubtree(path: DatabasePathSegment[], options: DatabaseOptions = {}): Promise<DatabaseValue | undefined> {
         return this.run(() => getSubtree(this.#context, path), options, "readSubtree", {path});
     }
 
-    update(path: DatabasePath, callback: (value: DatabaseValue) => DatabaseValue | void, options?: DatabaseOptions): Promise<DatabaseValue | undefined>;
-    update(path: DatabasePath, changes: Record<string, DatabaseValue>, options?: DatabaseOptions): Promise<void>;
-    update(updates: Map<DatabasePath, DatabaseValue> | Record<string, DatabaseValue>, options?: DatabaseOptions): Promise<void>;
-    async update(path: DatabasePath | Map<DatabasePath, DatabaseValue> | Record<string, DatabaseValue>,
+    update(path: DatabasePathSegment[], callback: (value: DatabaseValue) => DatabaseValue | void, options?: DatabaseOptions): Promise<DatabaseValue | undefined>;
+    update(path: DatabasePathSegment[], changes: Record<string, DatabaseValue>, options?: DatabaseOptions): Promise<void>;
+    update(updates: Map<DatabasePathSegment[], DatabaseValue>, options?: DatabaseOptions): Promise<void>;
+    async update(path: DatabasePathSegment[] | Map<DatabasePathSegment[], DatabaseValue>,
         changes?: Record<string, DatabaseValue> | ((value: DatabaseValue) => DatabaseValue | void) | DatabaseOptions,
         options: DatabaseOptions = {}): Promise<DatabaseValue | void> {
         return update(path, changes, options, this.run.bind(this), super.update.bind(this));

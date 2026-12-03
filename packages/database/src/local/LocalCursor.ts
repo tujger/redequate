@@ -10,7 +10,7 @@ import {fail} from "../../../common";
 import DatabaseCursor from "../common/DatabaseCursor";
 import type {
     DatabaseCursorEvent, DatabaseCursorOptions, DatabaseCursorPosition, DatabaseCursorSubscription,
-    DatabaseEntry, DatabaseGroupEntry, DatabasePath, DatabasePathSegment, DatabaseQueryValue, DatabaseValue
+    DatabaseEntry, DatabaseGroupEntry, DatabasePathSegment, DatabaseQueryValue, DatabaseValue
 } from "../common/DatabaseTypes";
 import type {LocalStorageContext} from "./LocalDatabase";
 import compareKeys from "../common/helpers/compareKeys";
@@ -25,7 +25,7 @@ type CursorContext = NonNullable<ConstructorParameters<typeof DatabaseCursor>[2]
 
 type SortKey = {key: string; sort: DatabaseValue};
 type Branch = {
-    path: DatabasePath;
+    path: DatabasePathSegment[];
     keyField?: string;
     params?: DatabaseEntry["params"];
     scan?: SortKey;
@@ -35,7 +35,7 @@ type Candidate = OrderedEntry & {branch: Branch; fullPath: string};
 
 export default class LocalCursor extends DatabaseCursor {
     #storageId?: CursorContext["context"];
-    #path: DatabasePath;
+    #path: DatabasePathSegment[];
     #identityField?: string;
     #field?: string;
     #byValue: boolean;
@@ -45,10 +45,10 @@ export default class LocalCursor extends DatabaseCursor {
     #endTime?: number;
     #branches?: Branch[];
     #initializing?: Promise<void>;
-    #pattern?: DatabasePath;
+    #pattern?: DatabasePathSegment[];
     #header: DatabaseGroupEntry[] = [];
 
-    constructor(path: DatabasePath, options: ConstructorParameters<typeof DatabaseCursor>[1] = {},
+    constructor(path: DatabasePathSegment[], options: ConstructorParameters<typeof DatabaseCursor>[1] = {},
         {backend, database, context}: CursorContext = {}) {
         const wildcard = hasIntermediateWildcard(path);
         const {keyField: identityField, effectivePath: resolvedPath} = parsePath(path, "collection");
@@ -77,7 +77,7 @@ export default class LocalCursor extends DatabaseCursor {
         }
     }
 
-    override get path(): DatabasePath | undefined {
+    override get path(): DatabasePathSegment[] | undefined {
         const path = super.path;
         if (path === undefined || !this._database || this.#pattern) return path;
         return parsePath(path, "collection").effectivePath;
@@ -192,7 +192,7 @@ export default class LocalCursor extends DatabaseCursor {
         return subscription;
     }
 
-    #childRecordPath(path: DatabasePath, key: string, keyField?: string): DatabasePath | Promise<DatabasePath> {
+    #childRecordPath(path: DatabasePathSegment[], key: string, keyField?: string): DatabasePathSegment[] | Promise<DatabasePathSegment[]> {
         if (!path.length) return [key];
         return getChildRecordPath(this.#storageId, path, key, keyField);
     }
