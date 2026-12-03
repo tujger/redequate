@@ -1,5 +1,5 @@
 import type BackendBase from "./BackendBase";
-import type {DatabasePath} from "../../../database/src/common/DatabaseTypes";
+import type {DatabasePathSegment} from "../../../database/src/common/DatabaseTypes";
 
 export interface BackendListenerValueEvent {
     params: Record<string, string>;
@@ -11,7 +11,7 @@ export interface BackendListenerUpdateEvent extends BackendListenerValueEvent {
 }
 
 export default abstract class BackendListener {
-    protected constructor(readonly path: DatabasePath, protected readonly backend: BackendBase) {}
+    protected constructor(readonly path: DatabasePathSegment[], protected readonly backend: BackendBase) {}
 
     declare onCreate?: (event: BackendListenerValueEvent) => unknown;
     declare onDelete?: (event: BackendListenerValueEvent) => unknown;
