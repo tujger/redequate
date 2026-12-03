@@ -17,12 +17,8 @@ export default async function (path, value, options = {}, ...args) {
     if (address) {
         await database.ref(address).set(value);
     } else {
-        const changes = value instanceof Map
-            ? Object.fromEntries([...value].map(([path, value]) => [parsePath(path).address, value]))
-            : value;
-        if (changes === null || typeof changes !== "object" || Array.isArray(changes)) {
-            fail("database/invalid-argument", "Batch updates require an object or Map.");
-        }
+        if (!(value instanceof Map)) fail("database/invalid-argument", "Batch updates require a Map.");
+        const changes = Object.fromEntries([...value].map(([target, child]) => [parsePath(target).address, child]));
         await database.ref().update(changes);
     }
     return null;
