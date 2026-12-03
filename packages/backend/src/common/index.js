@@ -13,7 +13,7 @@ export async function requestListenerHook(backend, hook, ...args) {
     const [path] = args;
     const parsed = parsePath(path);
     const fields = parsed.segments.slice(1);
-    if (repair && (parsed.literal || !fields.length || fields.some(({value}) => typeof value !== "string"))) {
+    if (repair && (!fields.length || fields.some(({value}) => typeof value !== "string"))) {
         fail("database/invalid-argument", "Repair requires an array path with named record keys.");
     }
     const target = repair ? {...parsed, path: parsed.path.slice(0, -1)} : parsed;
