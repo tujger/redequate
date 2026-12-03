@@ -1,16 +1,11 @@
 import {validateCollectionPath} from "./helpers/parsePath";
 
 export default async function update(path, changes, options, run, superUpdate) {
-    const batch = typeof path !== "string" && !Array.isArray(path);
+    const batch = path instanceof Map;
     return run(() => {
         if (batch) {
-            if (path === null || typeof path !== "object") return superUpdate(path);
-            const entries = path instanceof Map ? [...path] : Object.entries(path);
-            const updates = new Map(entries.map(([target, value]) => {
-                validateCollectionPath(target);
-                return [target, value];
-            }));
-            return superUpdate(updates);
+            for (const target of path.keys()) validateCollectionPath(target);
+            return superUpdate(path);
         }
         validateCollectionPath(path);
         return superUpdate(path, changes);
