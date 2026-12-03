@@ -2,12 +2,12 @@ import {fail} from "../../../common";
 import resolvePath from "./helpers/resolvePath";
 import DatabaseCursor from "./DatabaseCursor";
 import type {
-    DatabasePath, DatabaseEntry, DatabaseGroupEntry, DatabaseCursorEvent,
+    DatabasePathSegment, DatabaseEntry, DatabaseGroupEntry, DatabaseCursorEvent,
     DatabaseCursorOptions, DatabaseCursorSubscription, DatabaseOptions, DatabaseCursorPosition, CursorStatus
 } from "./DatabaseTypes";
 
-type CursorInput = (DatabaseCursorOptions & {path: DatabasePath}) | DatabaseCursor | null | undefined;
-type CursorPath = DatabasePath | CursorInput[];
+type CursorInput = (DatabaseCursorOptions & {path: DatabasePathSegment[]}) | DatabaseCursor | null | undefined;
+type CursorPath = DatabasePathSegment[] | CursorInput[];
 type Source = {
     cursor: DatabaseCursor;
     entries: (DatabaseEntry | DatabaseGroupEntry)[];
@@ -18,7 +18,7 @@ type NextProps = {n: number; byGroup: boolean; entries: (DatabaseEntry | Databas
     handle?: DatabaseCursorOptions["handle"] | null};
 type SourceProps = NextProps & {source: Source};
 
-type CreateCursor = (path: DatabasePath, options: DatabaseCursorOptions) => DatabaseCursor | undefined;
+type CreateCursor = (path: DatabasePathSegment[], options: DatabaseCursorOptions) => DatabaseCursor | undefined;
 
 interface CursorRun {
     <T>(operation: () => Promise<T>, options: DatabaseOptions | undefined, reason: string,
@@ -132,12 +132,11 @@ export default class ComposedDatabaseCursor extends DatabaseCursor {
     #turn = 0;
 
     constructor(sources: Source[], options: DatabaseCursorOptions, run: CursorRun, path: CursorPath,
-        cursorPath?: () => DatabasePath) {
+        cursorPath?: () => DatabasePathSegment[]) {
         let effectivePath = cursorPath?.();
         if (effectivePath == null) {
-            if (typeof path === "string") effectivePath = path;
-            else if (path instanceof Array && (path.length === 0 || typeof path[0] === "string")) {
-                effectivePath = path as DatabasePath;
+            if (path instanceof Array && (path.length === 0 || typeof path[0] === "string")) {
+                effectivePath = path as DatabasePathSegment[];
             }
         }
         super(effectivePath, options);
@@ -338,7 +337,7 @@ export default class ComposedDatabaseCursor extends DatabaseCursor {
 }
 
 export function composeCursor(queries: CursorInput[], options: DatabaseCursorOptions,
-    createCursor: CreateCursor, run: CursorRun, path: CursorPath = queries, cursorPath?: () => DatabasePath
+    createCursor: CreateCursor, run: CursorRun, path: CursorPath = queries, cursorPath?: () => DatabasePathSegment[]
 ): ComposedDatabaseCursor | undefined {
     const prepared = run(() => {
         validateCursorSources(queries);
@@ -380,7 +379,6 @@ function validateCursorSources(queries: CursorInput[]): void {
             fail("database/invalid-argument", "Each cursor source must be a DatabaseCursor or an object with a path.");
         }
         const path = query.path;
-        if (typeof path === "string") continue;
         if (path instanceof Array && (path.length === 0 || typeof path[0] === "string")) continue;
         fail("database/invalid-argument", "Each cursor source must be a DatabaseCursor or an object with a path.");
     }
