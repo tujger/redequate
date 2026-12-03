@@ -40,7 +40,8 @@ const prepare = args => {
     if (mode === "patch" && (isIncrement(value) || isTimestamp(value))) invalid("changes must be an object, or a Map for a root batch.");
     const root = !parsed.path.length;
     if (root && mode !== "patch") invalid("Only batch patch accepts an empty path.");
-    if (!(root && mode === "patch" && value instanceof Map)) validateValue(value);
+    if (root && !(value instanceof Map)) invalid("Batch updates require a Map.");
+    if (!root) validateValue(value);
     if (mode === "read" && value !== null) invalid("Read requires a null value.");
     if (mode === "replace" && (typeof options.etag !== "string" || !options.etag.length || /[\r\n]/.test(options.etag))) {
         invalid("Conditional replacement requires an ETag.");
@@ -48,11 +49,11 @@ const prepare = args => {
     if (mode !== "patch") {
         return {path, value, mode, etag: options.etag, names: [parsed.collection]};
     }
-    if (!isRecord(value) && !(root && value instanceof Map)) invalid("changes must be an object, or a Map for a root batch.");
-    const entries = value instanceof Map ? [...value] : Object.entries(value);
+    if (!root && !isRecord(value)) invalid("changes must be an object.");
+    const entries = root ? [...value] : Object.entries(value);
     const collections = new Set();
     for (const [entryPath, child] of entries) {
-        if (value instanceof Map) validateValue(child);
+        if (root) validateValue(child);
         if (root) {
             const {collection} = parsePath(entryPath);
             if (!collection) invalid("Expected a collection path.");
