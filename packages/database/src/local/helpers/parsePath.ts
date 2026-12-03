@@ -1,7 +1,7 @@
 import {fail} from "../../../../common";
 import parseCommonPath, {PATH_VARIABLE} from "../../common/helpers/parsePath";
 import {resolveParsedPath} from "../../common/helpers/resolvePath";
-import type {DatabasePath, DatabasePathSegment} from "../../common/DatabaseTypes";
+import type {DatabasePathSegment} from "../../common/DatabaseTypes";
 import type {ParsedPath} from "../../common/helpers/parsePath";
 
 type PathMode = "address" | "collection" | "create" | "listener";
@@ -9,7 +9,7 @@ interface Variable {index: number; field: string; parameter: string}
 interface Pattern {path: DatabasePathSegment[]; variables: Variable[]; params: Record<string, string>}
 
 interface ProviderPath extends ParsedPath {
-    effectivePath: DatabasePath;
+    effectivePath: DatabasePathSegment[];
     address: string;
     collection?: string;
     keyField?: string;
@@ -19,15 +19,15 @@ interface ProviderPath extends ParsedPath {
     pattern?: Pattern;
 }
 
-export default function parsePath(rawPath: DatabasePath, mode: PathMode = "address"): ProviderPath {
+export default function parsePath(rawPath: DatabasePathSegment[], mode: PathMode = "address"): ProviderPath {
     if (!["address", "collection", "create", "listener"].includes(mode)) {
         fail("database/invalid-argument", "Invalid path mode.");
     }
     const parsed = parseCommonPath(rawPath);
-    let effectivePath: DatabasePath = parsed.literal ? rawPath : parsed.path;
+    let effectivePath = parsed.path;
     const result: ProviderPath = {...parsed, effectivePath, address: resolveParsedPath(parsed)};
     if (mode === "create") {
-        if (parsed.literal || parsed.path.length < 2) {
+        if (parsed.path.length < 2) {
             fail("database/invalid-argument", "create requires a collection path followed by a key field name.");
         }
         const last = parsed.path.at(-1)!;
@@ -36,7 +36,7 @@ export default function parsePath(rawPath: DatabasePath, mode: PathMode = "addre
         result.fieldName = fieldName;
         result.key = typeof last === "string" ? undefined : last[fieldName];
     }
-    if (mode === "collection" && !parsed.literal && parsed.path.length > 1 && typeof parsed.path.at(-1) === "string") {
+    if (mode === "collection" && parsed.path.length > 1 && typeof parsed.path.at(-1) === "string") {
         result.keyField = parsed.path.at(-1) as string;
         effectivePath = parsed.path.slice(0, -1);
         result.effectivePath = effectivePath;
@@ -59,14 +59,12 @@ export default function parsePath(rawPath: DatabasePath, mode: PathMode = "addre
 }
 
 // Used before superclass validation: enforce only the Local store-name rules here.
-export function validateCollectionPath(rawPath: DatabasePath): DatabasePathSegment[] {
-    if (typeof rawPath !== "string" && !Array.isArray(rawPath)) fail("database/invalid-argument", "Expected a collection path.");
-    const path = typeof rawPath === "string" ? rawPath.split("/").filter(Boolean) : [...rawPath];
-    if (!path.length) fail("database/invalid-argument", "Expected a collection path.");
-    const first = path[0];
+export function validateCollectionPath(rawPath: DatabasePathSegment[]): DatabasePathSegment[] {
+    if (!Array.isArray(rawPath) || !rawPath.length) fail("database/invalid-argument", "Expected a collection path array.");
+    const first = rawPath[0];
     const collection = first !== null && typeof first === "object" ? first[Object.getOwnPropertyNames(first)[0]] : first;
     if (typeof collection !== "string" || !collection || collection.includes("/") || collection.startsWith("$")) {
         fail("database/invalid-argument", "Invalid application collection.");
     }
-    return [collection, ...path.slice(1)];
+    return [collection, ...rawPath.slice(1)];
 }
