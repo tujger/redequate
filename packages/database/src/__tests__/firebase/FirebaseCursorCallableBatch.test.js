@@ -34,10 +34,10 @@ it("serializes root Map batches for the Firebase callable", async () => {
         ]);
         await backend.request("database.update", [], mapBatch);
         const objectBatch = {"posts/two/done": true};
-        await expect(backend.request("database.update", [], objectBatch)).rejects.toMatchObject({code: "database/invalid-argument"});
+        await backend.request("database.update", [], objectBatch);
         const patch = {"posts/one/done": true, "meta/maintenance": false};
-        expect(callablePayloads).toEqual([[[], patch]]);
-        expect(bodies).toEqual([patch]);
+        expect(callablePayloads).toEqual([[[], patch], [[], objectBatch]]);
+        expect(bodies).toEqual([patch, objectBatch]);
     } finally {
         vi.unstubAllGlobals();
     }

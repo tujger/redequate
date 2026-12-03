@@ -19,6 +19,23 @@ it.each([
     expect(invoke).toHaveBeenCalledExactlyOnceWith(payload);
 });
 
+it("serializes Map arguments independently of the callable name", async () => {
+    const invoke = vi.fn().mockResolvedValue({data: null});
+    httpsCallable.mockReturnValue(invoke);
+    const backend = new FirebaseBackendClient({firebase: {app: {}}});
+    const fields = new Map([["text", "Hello"]]);
+    const paths = new Map([[["posts", {post_id: "one"}], null]]);
+
+    await backend.request("custom.action", fields);
+    await backend.request("custom.action", fields, paths, true);
+
+    expect(httpsCallable).toHaveBeenLastCalledWith(getFunctions.mock.results.at(-1).value, "custom-action");
+    expect(invoke.mock.calls).toEqual([
+        [{text: "Hello"}],
+        [[{text: "Hello"}, {"posts/one": null}, true]],
+    ]);
+});
+
 it("propagates callable rejection without changing the error", async () => {
     const failure = new Error("callable failed");
     httpsCallable.mockReturnValue(vi.fn().mockRejectedValue(failure));
