@@ -78,7 +78,9 @@ const setup = data => {
                             if (get(`${parent}/${record.key}`) === null) continue;
                             const replacement = await handle?.(record);
                             if (replacement === null) {
-                                await backend.request("database.update", `${parent}/${record.key}`, null);
+                                await backend.request("database.update", [
+                                    ...parent.split("/"), {[this.path.at(-1)]: record.key}
+                                ], null);
                             } else {
                                 expect(replacement).toBeUndefined();
                                 page.push(record);
@@ -176,7 +178,7 @@ it("propagates failed cleanup instead of recording successful deletion activity"
     const {listener, backend} = setup({posts: {own: {uid: "gone"}}});
     const invoke = backend.request.getMockImplementation();
     const error = new Error("delete failed");
-    backend.request.mockImplementation((name, ...args) => name === "database.update" && args[0] !== ""
+    backend.request.mockImplementation((name, ...args) => name === "database.update" && args[0].length
         ? Promise.reject(error) : invoke(name, ...args));
     await expect(run(listener)).rejects.toBe(error);
     expect(backend.request.mock.calls.some(([name]) => name === "database.create")).toBe(false);

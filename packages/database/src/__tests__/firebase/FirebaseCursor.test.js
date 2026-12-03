@@ -46,7 +46,7 @@ it("treats a trailing array string as identity metadata for pages and subscripti
     expect(events).toEqual([{type: "add", entry: {key: "u3", value: {name: "Cara"}}}]);
     sub.unsubscribe();
     expect(database.cursor(["users_public", {user_id: "user_id"}]).path).toEqual(["users_public", {user_id: "user_id"}]);
-    expect(database.cursor(["users_public", {user_id: "u1"}]).path).toBe("users_public/u1");
+    expect(database.cursor(["users_public", {user_id: "u1"}]).path).toEqual(["users_public", {user_id: "u1"}]);
 });
 it("notifies the Discover cursor for a new root post", async () => {
     const cursor = database.cursor(["posts", "post_id"], {orderBy: ["to"], equalTo: 0, order: "desc"});
