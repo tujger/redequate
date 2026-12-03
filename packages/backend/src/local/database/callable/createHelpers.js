@@ -1,5 +1,6 @@
 import {fail} from "../../../../../common";
 import {openLocalDatabase} from "../../../../../common/src/localDatabase";
+import resolvePath from "../../../../../database/src/common/helpers/resolvePath";
 import parsePath, {validateCollectionPath} from "../../../../../database/src/local/helpers/parsePath";
 import {incrementDelta, isIncrement} from "../../increment";
 import {isTimestamp} from "../../timestamp";
@@ -121,30 +122,20 @@ const address = (store, rawPath) => {
     const indexed = new Set(indexes(store).flatMap(({fields}) => fields));
     indexed.add("_id");
     let nested = false;
-    if (typeof rawPath === "string" && segments.length) {
-        const candidates = uniqueIndexes(store).filter(({fields}) => fields.length <= segments.length);
-        if (candidates.length !== 1) invalid("A string record path requires one unambiguous unique index.");
-        const {fields} = candidates[0];
-        fields.forEach((field, index) => {
-            conditions[field] = keyValue(field, segments[index]);
-        });
-        property.push(...segments.slice(fields.length));
-    } else {
-        for (const segment of segments) {
-            if (typeof segment === "string") {
-                nested = true;
-                property.push(segment);
-                continue;
-            }
-            const name = Object.keys(segment)[0];
-            const value = segment[name];
-            const fieldAddress = Object.keys(conditions).length && name === value;
-            if (!nested && !fieldAddress && indexed.has(name)) conditions[name] = keyValue(name, value);
-            else if (!nested && !Object.keys(conditions).length) invalid(`No declared index for field ${name}.`);
-            else {
-                nested = true;
-                property.push(value);
-            }
+    for (const segment of segments) {
+        if (typeof segment === "string") {
+            nested = true;
+            property.push(segment);
+            continue;
+        }
+        const name = Object.keys(segment)[0];
+        const value = segment[name];
+        const fieldAddress = Object.keys(conditions).length && name === value;
+        if (!nested && !fieldAddress && indexed.has(name)) conditions[name] = keyValue(name, value);
+        else if (!nested && !Object.keys(conditions).length) invalid(`No declared index for field ${name}.`);
+        else {
+            nested = true;
+            property.push(value);
         }
     }
     const unique = Object.hasOwn(conditions, "_id") || uniqueIndexes(store)
@@ -155,15 +146,7 @@ const address = (store, rawPath) => {
 };
 
 const queryRows = async (store, conditions, options = {}) => {
-    const field = options.orderBy === undefined
-        ? undefined
-        : (typeof options.orderBy === "string"
-            ? options.orderBy
-            : options.orderBy.map(segment => {
-                return typeof segment === "string"
-                    ? segment
-                    : segment[Object.keys(segment)[0]];
-            }).join("/")).replaceAll("/", ".");
+    const field = options.orderBy === undefined ? undefined : resolvePath(options.orderBy).replaceAll("/", ".");
     const bounded = options.equalTo !== undefined || options.start !== undefined || options.end !== undefined;
     if (field && bounded) {
         const source = indexes(store).find(({fields}) => {
@@ -263,11 +246,7 @@ const checkQuery = (store, options) => {
         }
         return;
     }
-    const path = typeof options.orderBy === "string"
-        ? options.orderBy
-        : options.orderBy.map(segment => {
-            return typeof segment === "string" ? segment : segment[Object.keys(segment)[0]];
-        }).join("/");
+    const path = resolvePath(options.orderBy);
     const field = path.replaceAll("/", ".");
     if (!field && store.indexNames.length) return;
     if (!indexes(store).some(({fields}) => fields.includes(field))) invalid(`No declared index for field ${path}.`);
