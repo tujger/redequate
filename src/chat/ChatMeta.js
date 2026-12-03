@@ -87,7 +87,7 @@ export default function ChatMeta(database) {
                 _activeUids = Object.keys(_meta.members || {});
             }
             tasks.push(database.cursor(["chats", {chat_id: _id}, "message_id"], {
-                orderBy: "created", order: DatabaseOrder.DESC,
+                orderBy: ["created"], order: DatabaseOrder.DESC,
             }).next(1).then(entries => {
                 _lastMessage = entries?.find(entry => entry.key !== "!meta")?.value;
                 _timestamp = _lastMessage?.created;
@@ -275,7 +275,7 @@ export default function ChatMeta(database) {
             }
             _watchRef = database.addEventListener(["chats", {chat_id: _id}, "message_id"], {
                 onChildAdd: watchListener,
-                orderBy: "created"
+                orderBy: ["created"]
             });
             _visitRef = database.addEventListener(["chats", {chat_id: _id}, {message_id: "!meta"}, {members: "members"}], {
                 onChildChange: visitListener,
