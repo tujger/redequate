@@ -2,10 +2,12 @@ import {handlers} from "../../../common";
 import backend from "../backend";
 import create from "./callable/create";
 import deleteRecord from "./callable/delete";
+import rebuild from "./callable/rebuild";
+import repair from "./callable/repair";
 import update from "./callable/update";
 import onEvents from "./onEvents";
 
-export {create, update, deleteRecord as delete};
+export {create, update, deleteRecord as delete, rebuild, repair};
 
 const triggers = Object.entries(handlers).reduce((acc, [name, Listener]) => {
     acc[name] = onEvents(new Listener(backend));
