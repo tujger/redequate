@@ -1,3 +1,30 @@
-export * as handlers from "./handlers";
+import {fail} from "../../../common";
+import parsePath from "../../../database/src/common/helpers/parsePath";
+import {resolveParsedPath} from "../../../database/src/common/helpers/resolvePath";
+import * as handlers from "./handlers";
+
+export {handlers};
 export {default as BackendListener} from "./BackendListener";
 export {default as BackendBase} from "./BackendBase";
+
+export async function requestListenerHook(backend, hook, ...args) {
+    const repair = hook === "onRepair";
+    if (repair && args.length !== 1) fail("database/invalid-argument", "Expected (path).");
+    const [path] = args;
+    const parsed = parsePath(path);
+    const fields = parsed.segments.slice(1);
+    if (repair && (parsed.literal || !fields.length || fields.some(({value}) => typeof value !== "string"))) {
+        fail("database/invalid-argument", "Repair requires an array path with named record keys.");
+    }
+    const target = repair ? {...parsed, path: parsed.path.slice(0, -1)} : parsed;
+    const address = resolveParsedPath(target);
+    if (!address) fail("database/invalid-argument", "Expected a non-empty collection path.");
+    const [collection] = address.split("/", 1);
+    const Listener = handlers[collection];
+    if (!Listener) fail("database/not-found", "No handler matches the collection path.");
+    const listener = new Listener(backend);
+    if (typeof listener[hook] !== "function") fail("backend/not-implemented", `The handler does not implement ${hook}.`);
+    if (hook === "onRebuild") return (await listener.onRebuild()) ?? null;
+    const params = Object.fromEntries(fields.map(({name, value}) => [name, value]));
+    return (await listener.onRepair(params)) ?? null;
+}
