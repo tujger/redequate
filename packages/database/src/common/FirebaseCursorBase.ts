@@ -4,7 +4,7 @@ import DatabaseCursor from "./DatabaseCursor";
 import type BackendBase from "../../../backend/src/common/BackendBase";
 import type DatabaseBase from "./DatabaseBase";
 import type {
-    DatabasePath, DatabaseEntry, DatabaseGroupEntry, DatabaseValue, DatabaseCursorPosition,
+    DatabasePathSegment, DatabaseEntry, DatabaseGroupEntry, DatabaseValue, DatabaseCursorPosition,
     DatabaseCursorOptions, DatabaseCursorEvent, DatabaseCursorSubscription
 } from "./DatabaseTypes";
 import {DatabaseOrder} from "./DatabaseOrder";
@@ -40,7 +40,7 @@ interface CursorQueryState {
 }
 interface CursorState extends CursorQueryState {
     path: string;
-    parentPath: DatabasePath;
+    parentPath: DatabasePathSegment[];
     keyField?: string;
     params?: Record<string, string>;
     scanKey?: string;
@@ -81,7 +81,7 @@ export default class FirebaseCursorBase extends DatabaseCursor {
     #header: (DatabaseEntry | DatabaseGroupEntry)[] = [];
     protected readonly _wildcard: boolean;
 
-    constructor(path: DatabasePath, options: DatabaseCursorOptions = {},
+    constructor(path: DatabasePathSegment[], options: DatabaseCursorOptions = {},
         {backend, database}: {backend?: BackendBase; database?: DatabaseBase} = {}) {
         const wildcard = hasIntermediateWildcard(path);
         super(path, options, {backend, database});
@@ -89,19 +89,15 @@ export default class FirebaseCursorBase extends DatabaseCursor {
         this._wildcard = wildcard;
     }
 
-    override get path(): DatabasePath | undefined {
+    override get path(): DatabasePathSegment[] | undefined {
         const path = super.path;
         if (path === undefined || this._wildcard) return path;
-        return parsePath(path, "collection").address;
+        return parsePath(path, "collection").effectivePath;
     }
 
     override async all(size?: number, checkpoint?: DatabaseCursorPosition | null): Promise<number> {
         return super._all(size, checkpoint, {
-            recordPath: (branch, key) => {
-                const {address, keyField, path} = parsePath(branch, "collection");
-                if (keyField) return [...path.slice(0, -1), {[keyField]: key}];
-                return address ? `${address}/${key}` : key;
-            }
+            recordPath: this._recordPath.bind(this)
         });
     }
 
@@ -133,7 +129,12 @@ export default class FirebaseCursorBase extends DatabaseCursor {
     protected _reference(_address: string): CursorQuery { return notImplemented("cursor reference"); }
     protected _query(_reference: CursorQuery, _method: QueryMethod, ..._args: DatabaseValue[]): CursorQuery { return notImplemented("cursor query"); }
     protected _readSnapshot(_reference: CursorQuery): Promise<CursorSnapshot> { return notImplemented("cursor read"); }
-    #createState(path: DatabasePath, params?: Record<string, string>): CursorState {
+    protected _recordPath(branch: DatabasePathSegment[], key: string): DatabasePathSegment[] {
+        const {effectivePath, keyField} = parsePath(branch, "collection");
+        return [...effectivePath, keyField ? {[keyField]: key} : key];
+    }
+
+    #createState(path: DatabasePathSegment[], params?: Record<string, string>): CursorState {
         const parsed = parsePath(path, "collection");
         return {...this.createCursorQuery(parsed.effectivePath, this),
             path: parsed.address,
@@ -143,7 +144,7 @@ export default class FirebaseCursorBase extends DatabaseCursor {
 
     protected _queryState(): CursorState {
         if (this._wildcard) fail("database/invalid-argument", "Subscriptions to intermediate cursor wildcards are not supported.");
-        this.#states ??= [this.#createState(this.path!)];
+        this.#states ??= [this.#createState(super.path!)];
         return this.#states[0];
     }
 
@@ -319,10 +320,7 @@ export default class FirebaseCursorBase extends DatabaseCursor {
     private async saveReplacement(props: CursorRead): Promise<CursorRead> {
         const {state, child, replacement} = props;
         if (replacement === undefined) return props;
-        let path: DatabasePath;
-        if (state.params) path = [...state.parentPath, {[state.keyField]: child.key}];
-        else if (state.path) path = `${state.path}/${child.key}`;
-        else path = child.key;
+        const path = [...state.parentPath, state.keyField ? {[state.keyField]: child.key} : child.key];
         await update(this._backend, path, () => replacement);
         return {...props, entry: undefined};
     }
@@ -338,7 +336,7 @@ export default class FirebaseCursorBase extends DatabaseCursor {
         return {...props, entry};
     }
 
-    private createCursorQuery(path: DatabasePath, {
+    private createCursorQuery(path: DatabasePathSegment[], {
         orderBy: rawOrderBy,
         equalTo: equals,
         start,
