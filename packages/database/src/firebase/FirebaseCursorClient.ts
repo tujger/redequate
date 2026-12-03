@@ -4,9 +4,8 @@ import type {FirebaseApp} from "firebase/app";
 import FirebaseCursorBase, {type QueryMethod} from "../common/FirebaseCursorBase";
 import type {
     CursorStatus, DatabaseCursorEvent, DatabaseCursorOptions, DatabaseCursorPosition,
-    DatabaseCursorSubscription, DatabaseEntry, DatabasePath, DatabaseValue
+    DatabaseCursorSubscription, DatabaseEntry, DatabasePathSegment, DatabaseValue
 } from "../common/DatabaseTypes";
-import parsePath from "./helpers/parsePath";
 import readSnapshot from "./helpers/readSnapshot";
 
 const constraints = {orderByChild, orderByValue, orderByKey, equalTo, startAt, endAt, limitToFirst, limitToLast};
@@ -27,9 +26,9 @@ export default class FirebaseCursorClient extends FirebaseCursorBase {
         updatedAt: null,
         userId: null,
     };
-    #updates = new Map<DatabasePath, DatabaseValue>();
+    #updates = new Map<DatabasePathSegment[], DatabaseValue>();
 
-    constructor(path: DatabasePath, options: DatabaseCursorOptions & {id?: string} = {},
+    constructor(path: DatabasePathSegment[], options: DatabaseCursorOptions & {id?: string} = {},
         {backend, database, firebase}: ClientContext = {}) {
         super(path, options, {backend, database});
         this.#firebase = firebase;
@@ -53,10 +52,7 @@ export default class FirebaseCursorClient extends FirebaseCursorBase {
         };
         return super._all(size, checkpoint, {
             saveStatus,
-            recordPath: (branch, key) => {
-                const {address} = parsePath(branch, "collection");
-                return address ? `${address}/${key}` : key;
-            },
+            recordPath: this._recordPath.bind(this),
             commitPage: async (status, changes) => {
                 for (const [path, value] of changes) this.#updates.set(path, value);
                 await saveStatus(status);
