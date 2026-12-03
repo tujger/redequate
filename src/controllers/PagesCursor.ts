@@ -31,14 +31,12 @@ export default class PagesCursor extends DatabaseCursor {
     readonly #pages: Page[];
 
     constructor(options: DatabaseCursorOptions = {}) {
-        super("pages", options);
+        super(["pages"], options);
         if (this.handle !== undefined || this.startDate !== undefined || this.endDate !== undefined) {
             fail("database/invalid-argument", "PagesCursor does not support handle or date bounds.");
         }
-        const fields = this.orderBy === undefined ? undefined
-            : (typeof this.orderBy === "string" ? this.orderBy === "" ? [] : [this.orderBy] : this.orderBy)
-                .map(part => typeof part === "string" ? part
-                    : part[Object.getOwnPropertyNames(part).find(key => key !== "_")!] as string);
+        const fields = this.orderBy?.map(part => typeof part === "string" ? part
+            : part[Object.getOwnPropertyNames(part).find(key => key !== "_")!] as string);
         const end = this.end === undefined && typeof this.start === "string" ? this.start + "\uf8ff" : this.end;
         const value = (page: Page) => fields
             ? fields.reduce<unknown>((value, field) => value !== null && typeof value === "object"
