@@ -6,7 +6,7 @@ export default async function createRecord(backend, path, value, implementation)
     if (!implementation) return notImplemented("create");
     const {key, mapError} = implementation;
     const parsed = parsePath(path);
-    if (parsed.literal || parsed.path.length < 2) fail("database/invalid-argument", "create requires a collection path followed by a key field name.");
+    if (parsed.path.length < 2) fail("database/invalid-argument", "create requires a collection path followed by a key field name.");
     const last = parsed.path.at(-1);
     const suppliedKey = typeof last === "string" ? undefined : last[parsed.segments.at(-1).name];
     const recordKey = suppliedKey ?? key;
