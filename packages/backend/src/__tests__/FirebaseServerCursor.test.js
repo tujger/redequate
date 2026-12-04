@@ -20,6 +20,7 @@ const setup = () => {
             once: event => sdk.once(selection, event), get: async () => ({val: () => records.get(path) ?? null}),
             update: async changes => { for (const [name, value] of Object.entries(changes)) records.set(name, value); },
             set: async value => { records.set(path, value); },
+            remove: async () => { records.delete(path); },
             // The backend conditional-write helper uses value listeners during transactions.
             on: (event, callback) => callback({val: () => records.get(path) ?? null}),
             off: vi.fn(),
@@ -41,13 +42,17 @@ const setup = () => {
     return {backend, database, records, queries, sdk, page, snapshot};
 };
 
-it("writes all changes and deletes the checkpoint in one Firebase backend batch", async () => {
+it.each([false, true])("writes one Firebase backend batch with saved status: %s", async savedStatus => {
     const {backend, sdk, page, records} = setup();
+    if (savedStatus) {
+        records.set("_checkpoints/records", {state: "failed", count: 0, checkpoint: null,
+            startedAt: 1, updatedAt: 1, finishedAt: null, userId: null});
+    }
     sdk.once.mockResolvedValueOnce(page([["a", {text: "a"}], ["b", {text: "b"}]]));
     const cursor = await backend.request("database.cursor", ["records"], {
         id: "firebase-all", handle: ({key}) => key === "a" ? null : {text: "changed"}
     });
-    expect(await cursor.status()).toMatchObject({state: "ready", count: 0, checkpoint: null});
+    expect(await cursor.status()).toMatchObject({state: savedStatus ? "failed" : "ready", count: 0, checkpoint: null});
     const request = vi.spyOn(backend, "request");
     expect(await cursor.all(10)).toBe(2);
     expect(records.get("records/a")).toBeNull();
@@ -57,8 +62,22 @@ it("writes all changes and deletes the checkpoint in one Firebase backend batch"
     const batches = request.mock.calls.filter(([name]) => name === "database.update");
     expect(batches).toHaveLength(1);
     expect(batches[0][2]).toBeInstanceOf(Map);
-    expect([...batches[0][2].keys()]).toEqual([["records", "a"], ["records", "b"], ["_checkpoints", {path: "records"}]]);
-    expect([...batches[0][2]]).toContainEqual([["_checkpoints", {path: "records"}], null]);
+    const expected = [[["records", "a"], null], [["records", "b"], {text: "changed"}]];
+    if (savedStatus) expected.push([["_checkpoints", {path: "records"}], null]);
+    expect([...batches[0][2]]).toEqual(expected);
+});
+
+it("uses Firebase delete when only checkpoint cleanup remains", async () => {
+    const {backend, records} = setup();
+    records.set("_checkpoints/records", {state: "failed", count: 0, checkpoint: null,
+        startedAt: 1, updatedAt: 1, finishedAt: null, userId: null});
+    const cursor = await backend.request("database.cursor", ["records"]);
+    const request = vi.spyOn(backend, "request");
+
+    expect(await cursor.all()).toBe(0);
+    expect(request).toHaveBeenCalledWith("database.delete", ["_checkpoints", {path: "records"}]);
+    expect(request.mock.calls.some(([name]) => name === "database.update")).toBe(false);
+    expect(records.has("_checkpoints/records")).toBe(false);
 });
 
 it("all resolves a normalized Firebase identity collection path", async () => {

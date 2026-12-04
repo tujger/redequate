@@ -37,7 +37,7 @@ it("reads ready without writing and deletes the checkpoint after the last page",
     expect(batches.every(([, path, changes]) => !path.length && changes instanceof Map &&
         [...changes.keys()].some(key => Array.isArray(key) && key[0] === "_checkpoints"))).toBe(true);
     expect(batches.flatMap(([, , changes]) => [...changes.keys()])).toContainEqual(["posts", {post_id: "b"}]);
-    expect([...batches.at(-1)[2]]).toContainEqual([["_checkpoints", {path: "posts"}], null]);
+    expect(request).toHaveBeenCalledWith("database.delete", ["_checkpoints", {path: "posts"}]);
 });
 
 it("supports explicit checkpoint and null, and restarts after completion", async () => {
@@ -138,19 +138,19 @@ it("finishes an empty cursor without leaving a checkpoint", async () => {
     const empty = await backend.request("database.cursor", ["posts", "post_id"], {
         id: "empty-posts", equalTo: "absent"
     });
+    const request = vi.spyOn(backend, "request");
     expect(await empty.all()).toBe(0);
     expect(await empty.status()).toMatchObject({state: "ready", count: 0, checkpoint: null});
     expect(empty.position).toMatchObject({index: -1, key: undefined, finished: true});
+    expect(request.mock.calls.some(([name]) => ["database.update", "database.delete"].includes(name))).toBe(false);
 });
 
-it("retains the last committed checkpoint when the final batch fails", async () => {
+it("retains the last committed checkpoint when deletion fails", async () => {
     const {backend, cursor} = await setup();
     const request = backend.request.bind(backend);
-    const failure = new Error("final batch failed");
+    const failure = new Error("checkpoint deletion failed");
     vi.spyOn(backend, "request").mockImplementation(async (name, ...args) => {
-        const changes = args[1];
-        if (name === "database.update" && changes instanceof Map &&
-            [...changes].some(([path, value]) => path[0] === "_checkpoints" && value === null)) throw failure;
+        if (name === "database.delete") throw failure;
         return request(name, ...args);
     });
     const first = await cursor();

@@ -163,6 +163,10 @@ it("all batches Firebase server wildcard records at their captured paths", async
             const {finished, key, index, params} = status.checkpoint;
             return {...status, checkpoint: {finished, key, index, params}};
         }
+        if (name === "database.delete") {
+            status = null;
+            return;
+        }
         status = [...changes].find(([recordPath]) => Array.isArray(recordPath) && recordPath[0] === "_checkpoints")?.[1];
     })};
     const cursor = new FirebaseCursorServer(pattern, {
@@ -172,11 +176,11 @@ it("all batches Firebase server wildcard records at their captured paths", async
     expect(await cursor.status()).toMatchObject({userId: null, count: 0, state: "ready", checkpoint: null});
     expect(cursor.position).toMatchObject({key: "r1", params: {mutual_type: "b"}});
     const batches = backend.request.mock.calls.filter(([name]) => name === "database.update");
-    expect(batches).toHaveLength(2);
+    expect(batches).toHaveLength(1);
     expect([...batches[0][2].keys()]).toEqual([
         ["mutual", {mutual_type: "a"}, {mutual_id: "r1"}],
         ["mutual", {mutual_type: "b"}, {mutual_id: "r1"}],
         ["_checkpoints", {path: "mutual:mutual_type"}]
     ]);
-    expect([...batches[1][2]]).toEqual([[["_checkpoints", {path: "mutual:mutual_type"}], null]]);
+    expect(backend.request).toHaveBeenCalledWith("database.delete", ["_checkpoints", {path: "mutual:mutual_type"}]);
 });

@@ -98,11 +98,20 @@ it("rejects a root object batch", async () => {
 
 it("normalizes named Map paths for one root batch", async () => {
     const marker = backend.increment(1);
-    expect(await backend.request("database.update", [], new Map([
-        [["posts", {post_id: "p1"}], {text: "new"}],
-        [["_counters", {id: "total"}, "posts"], marker],
-    ]))).toBeNull();
-    expect(reference("").update).toHaveBeenCalledExactlyOnceWith({"posts/p1": {text: "new"}, "_counters/total/posts": marker});
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+    try {
+        expect(await backend.request("database.update", [], new Map([
+            [["posts", {post_id: "p1"}], {text: "new"}],
+            [["_counters", {id: "total"}, "posts"], marker],
+        ]))).toBeNull();
+        expect(debug).toHaveBeenCalledExactlyOnceWith("[Backend:Admin:Update]", "update [posts/p1, _counters/total/posts]");
+        expect(reference("").update).toHaveBeenCalledExactlyOnceWith({"posts/p1": {text: "new"}, "_counters/total/posts": marker});
+
+        await backend.request("database.update", [], new Map());
+        expect(debug).toHaveBeenCalledTimes(1);
+    } finally {
+        debug.mockRestore();
+    }
 });
 
 it.each([true, false])("deletes an existing or missing record (exists: %s)", async exists => {
