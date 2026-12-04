@@ -13,12 +13,14 @@ export default async function (path, value, options = {}, ...args) {
     }
     const database = this.getDatabaseInstance();
     if (options.mode !== undefined) return conditionalUpdate(database, address, value, options);
-    console.debug("[Backend:Admin:Update]", `update [${address}]`);
     if (address) {
+        console.debug("[Backend:Admin:Update]", `update [${address}]`);
         await database.ref(address).set(value);
     } else {
         if (!(value instanceof Map)) fail("database/invalid-argument", "Batch updates require a Map.");
         const changes = Object.fromEntries([...value].map(([target, child]) => [parsePath(target).address, child]));
+        const paths = Object.keys(changes);
+        if (paths.length) console.debug("[Backend:Admin:Update]", `update [${paths.join(", ")}]`);
         await database.ref().update(changes);
     }
     return null;
