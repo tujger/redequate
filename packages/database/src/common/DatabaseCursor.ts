@@ -1,4 +1,5 @@
 import validatePath from "./helpers/validatePath";
+import resolvePath from "./helpers/resolvePath";
 import {DatabaseOrder} from "./DatabaseOrder";
 import {fail, identifier, notImplemented} from "../../../common";
 import type BackendBase from "../../../backend/src/common/BackendBase";
@@ -210,7 +211,7 @@ export default class DatabaseCursor {
         const {start, resumed} = this.#resolveAllStart(checkpoint, previous.checkpoint);
         const startedAt = resumed ? previous.startedAt ?? Date.now() : Date.now();
         let count = resumed ? previous.count : 0;
-        let saved = start;
+        let saved = previous.checkpoint;
         let committed = previous.checkpoint;
         let checkpointChanged = false;
         if (this.position.finished || this.position.index > (start?.index ?? -1)) {
@@ -219,20 +220,22 @@ export default class DatabaseCursor {
         const userId = commitPage ? null : (await this._backend!.getCurrentUser()) ?? null;
         try {
             await this.#restorePosition(start);
+            saved = start;
             while (true) {
                 const {count: pageCount, changes} = await this.#readAllPage(size, recordPath);
                 const position = this.position;
                 const nextCount = count + pageCount;
                 if (!commitPage) {
-                    const current = await this.status();
-                    if (JSON.stringify(current.checkpoint) !== JSON.stringify(committed)) {
+                    const {checkpoint: current} = await this.status();
+                    if (current?.index !== committed?.index || current?.key !== committed?.key ||
+                        current?.finished !== committed?.finished || !sameParams(current?.params, committed?.params)) {
                         checkpointChanged = true;
                         fail("database/invalid-argument", "Cursor checkpoint changed during page processing.");
                     }
                 }
                 const now = Date.now();
                 const status: CursorStatus = {
-                    checkpoint: position,
+                    checkpoint: position.finished ? null : position,
                     count: nextCount,
                     finishedAt: position.finished ? now : null,
                     startedAt,
@@ -255,6 +258,20 @@ export default class DatabaseCursor {
         }
     }
 
+    protected _advancePosition(entries: readonly (DatabaseEntry | DatabaseGroupEntry)[], finished: boolean): void {
+        const entry = entries.at(-1);
+        if (!entry) {
+            this._position = Object.freeze({...this.position, finished});
+            return;
+        }
+        this._position = Object.freeze({
+            index: this.position.index + entries.length,
+            key: entry.key,
+            ...("value" in entry && entry.params ? {params: Object.freeze({...entry.params})} : {}),
+            finished
+        });
+    }
+
     protected static _assertFresh(cursor: DatabaseCursor): void {
         if (cursor._started) {
             fail("database/invalid-argument", "Composition requires fresh cursors used exclusively by the composition.");
@@ -262,7 +279,13 @@ export default class DatabaseCursor {
     }
 
     #statusPath(): DatabasePathSegment[] {
-        return ["meta", {setting: `cursor:${this.id}`}];
+        const path = this.#path;
+        if (!path) fail("database/invalid-argument", "Cursor status requires a path.");
+        const collectionPath = path.length > 1 && typeof path.at(-1) === "string" ? path.slice(0, -1) : path;
+        const address = resolvePath(collectionPath);
+        const key = address.split("/").map(segment =>
+            encodeURIComponent(segment).replaceAll(".", "%2E").replaceAll("!", "%21")).join(":") || "!root";
+        return ["_checkpoints", {path: key}];
     }
 
     #resolveAllStart(
@@ -293,6 +316,9 @@ export default class DatabaseCursor {
         if (this.position.index !== start.index || this.position.key !== start.key) {
             fail("database/invalid-argument", "Checkpoint no longer matches cursor order.");
         }
+        if (start.params !== undefined && !sameParams(start.params, this.position.params)) {
+            fail("database/invalid-argument", "Checkpoint no longer matches cursor order.");
+        }
     }
 
     async #readAllPage(size: number, recordPath?: RecordPathResolver): Promise<{
@@ -318,11 +344,16 @@ export default class DatabaseCursor {
     }
 
     async #writeAllPage(status: CursorStatus, changes: Map<DatabasePathSegment[], DatabaseValue>): Promise<void> {
-        const {checkpoint} = status;
-        changes.set(this.#statusPath(), {
-            ...status,
-            checkpoint: checkpoint ? {...checkpoint, key: checkpoint.key ?? null} : null
-        } as unknown as DatabaseValue);
+        const path = this.#statusPath();
+        if (status.state === "ready") {
+            changes.set(path, null);
+        } else {
+            const {checkpoint} = status;
+            changes.set(path, {
+                ...status,
+                checkpoint: checkpoint ? {...checkpoint, key: checkpoint.key ?? null} : null
+            } as unknown as DatabaseValue);
+        }
         await this._backend!.request("database.update", [], changes);
     }
 
@@ -369,6 +400,11 @@ function resolveRecordBranch(path: DatabasePathSegment[], params: DatabaseEntry[
     });
 }
 
+function sameParams(left?: DatabaseCursorPosition["params"], right?: DatabaseCursorPosition["params"]): boolean {
+    const entries = Object.entries(left ?? {});
+    return entries.length === Object.keys(right ?? {}).length && entries.every(([name, value]) => right?.[name] === value);
+}
+
 function validateAllArguments(size: number, checkpoint?: DatabaseCursorPosition | null): void {
     if (!Number.isSafeInteger(size) || size <= 0) {
         fail("database/invalid-argument", "size must be a positive safe integer.");
@@ -386,6 +422,14 @@ function validateAllArguments(size: number, checkpoint?: DatabaseCursorPosition 
         fail("database/invalid-argument", "Invalid checkpoint.");
     }
     if (typeof checkpoint.finished !== "boolean") {
+        fail("database/invalid-argument", "Invalid checkpoint.");
+    }
+    const {params} = checkpoint;
+    if (params === undefined) return;
+    if (checkpoint.index === -1 || params === null || typeof params !== "object" || Array.isArray(params)) {
+        fail("database/invalid-argument", "Invalid checkpoint.");
+    }
+    if (Object.values(params).some(value => typeof value !== "string")) {
         fail("database/invalid-argument", "Invalid checkpoint.");
     }
 }

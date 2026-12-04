@@ -56,11 +56,7 @@ export default class FilteringDatabaseCursor extends DatabaseCursor {
             }
             this.#pending.push(...batch.filter(entry => !("value" in entry) || this.#matches(entry as DatabaseEntry)));
         }
-        this._position = Object.freeze({
-            index: this.position.index + result.length,
-            key: result.length ? result.at(-1)!.key : this.position.key,
-            finished: !this.#pending.length && this.#source.position.finished
-        });
+        this._advancePosition(result, !this.#pending.length && this.#source.position.finished);
         for (const entry of result) {
             if (!("value" in entry)) continue;
             const value = JSON.stringify(entry);

@@ -112,9 +112,7 @@ export default class FirebaseCursorBase extends DatabaseCursor {
         if (this._wildcard) entries = await this.#readWildcard(n, handle);
         else entries = (await this.readEntries({state: this.#states[0], handle, n, entries: []})).entries;
         const result = [...this.#header.splice(0), ...entries];
-        this._position = Object.freeze({index: this.position.index + result.length,
-            key: result.at(-1)?.key ?? this.position.key,
-            finished: this.#states.every(state => state.exhausted && state.offset === state.buffer.length)});
+        this._advancePosition(result, this.#states.every(state => state.exhausted && state.offset === state.buffer.length));
         this._count += result.length;
         if (this.position.finished) for (const state of this.#states) { state.buffer = []; state.offset = 0; }
         return result;

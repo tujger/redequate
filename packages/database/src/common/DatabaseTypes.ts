@@ -51,6 +51,8 @@ export interface DatabaseCursorPosition {
     readonly finished: boolean;
     readonly index: number;
     readonly key: string | undefined;
+    /** Captured branch parameters of the last returned record. */
+    readonly params?: Readonly<Record<string, string>>;
 }
 
 export interface CursorStatus {

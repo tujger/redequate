@@ -139,11 +139,7 @@ export default class LocalCursor extends DatabaseCursor {
             if (entry) result.push(entry);
         }
         const page = [...this.#header.splice(0), ...result];
-        this._position = Object.freeze({
-            index: this.position.index + page.length,
-            key: page.at(-1)?.key ?? this.position.key,
-            finished: result.length < n && !candidates.length
-        });
+        this._advancePosition(page, result.length < n && !candidates.length);
         this._count += page.length;
         return page;
     }

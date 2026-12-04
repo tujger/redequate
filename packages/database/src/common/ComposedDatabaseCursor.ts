@@ -146,7 +146,10 @@ export default class ComposedDatabaseCursor extends DatabaseCursor {
     }
 
     override async all(size?: number, checkpoint?: DatabaseCursorPosition | null): Promise<number> {
-        return this.#onlySource().all(size, checkpoint);
+        const cursor = this.#onlySource();
+        const count = await cursor.all(size, checkpoint);
+        this._position = cursor.position;
+        return count;
     }
 
     override async status(): Promise<CursorStatus> {
@@ -312,11 +315,7 @@ export default class ComposedDatabaseCursor extends DatabaseCursor {
         const {byGroup, entries, result} = props;
         if (byGroup) this.#turn = 0;
         this.#pending = entries;
-        this._position = Object.freeze({
-            index: this._position.index + result.length,
-            key: result.length ? result[result.length - 1].key : this._position.key,
-            finished: !this.#pending.length && !this.#sources.some(isSourceAvailable)
-        });
+        this._advancePosition(result, !this.#pending.length && !this.#sources.some(isSourceAvailable));
         this._count += result.length;
         return result;
     }
