@@ -62,7 +62,7 @@ export default class PostListener extends BackendListener {
             deleteMutualStamps(this.backend, {userId: value.uid, mutualId: params.post_id});
         }
         const replies = await this.backend.request("database.read", ["posts"], {
-            orderBy: "to",
+            orderBy: ["to"],
             equalTo: params.post_id
         });
         for (const postId of Object.keys(replies || {})) {
@@ -89,6 +89,28 @@ export default class PostListener extends BackendListener {
                 uid: value.uid,
             },
         });
+    }
+
+    async onRebuild({params, checkpoint}) {
+        console.log("[Backend:Post]", `rebuild`, {params, checkpoint});
+    }
+
+    async onRepair({params}) {
+        const userId = await this.backend.getCurrentUser();
+        console.log("[Backend:Post]", `repair [${params.post_id}]`, {params, userId});
+
+        const found = [];
+        const cursor = await this.backend.request("database.cursor", ["mutualstamps", "mutual_type", {user_id: userId}, "mutual_id"], {
+            start: params.post_id,
+            end: params.post_id,
+            handle({key, params, value}) {
+                found.push({key, params});
+                console.log(">>>>> CURSORED", key, params, "=====>", value);
+                // return null;
+            }
+        });
+        const repaired = await cursor.all(100);
+        return {params, repaired, found};
     }
 
     async onUpdate({previous, value, params}) {
