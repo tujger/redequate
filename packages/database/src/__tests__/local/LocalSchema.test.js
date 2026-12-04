@@ -152,8 +152,9 @@ it("upgrades an existing database and resumes a checkpoint by path with a new cu
     expect(handle.mock.calls.map(([entry]) => entry.key)).toEqual(["b"]);
     const completed = await resumed.status();
     expect(completed).toMatchObject({
-        userId: "bob", state: "ready", checkpoint: {key: "b"}, count: 2
+        userId: null, state: "ready", checkpoint: null, count: 0
     });
+    expect(resumed.position).toMatchObject({key: "b", finished: true});
     expect(completed).not.toHaveProperty("cursorId");
     expect(completed).not.toHaveProperty("initiator");
     expect(await backend.request("database.read", ["chats", {chat_id: "room-1"}, {message_id: "a"}]))

@@ -41,7 +41,7 @@ const setup = () => {
     return {backend, database, records, queries, sdk, page, snapshot};
 };
 
-it("writes all changes and status in one Firebase backend batch", async () => {
+it("writes all changes and deletes the checkpoint in one Firebase backend batch", async () => {
     const {backend, sdk, page, records} = setup();
     sdk.once.mockResolvedValueOnce(page([["a", {text: "a"}], ["b", {text: "b"}]]));
     const cursor = await backend.request("database.cursor", ["records"], {
@@ -52,11 +52,13 @@ it("writes all changes and status in one Firebase backend batch", async () => {
     expect(await cursor.all(10)).toBe(2);
     expect(records.get("records/a")).toBeNull();
     expect(records.get("records/b")).toEqual({text: "changed"});
-    expect((await cursor.status()).checkpoint).toMatchObject({key: "b", finished: true});
+    expect(await cursor.status()).toMatchObject({state: "ready", count: 0, checkpoint: null});
+    expect(cursor.position).toMatchObject({key: "b", finished: true});
     const batches = request.mock.calls.filter(([name]) => name === "database.update");
     expect(batches).toHaveLength(1);
     expect(batches[0][2]).toBeInstanceOf(Map);
     expect([...batches[0][2].keys()]).toEqual([["records", "a"], ["records", "b"], ["_checkpoints", {path: "records"}]]);
+    expect([...batches[0][2]]).toContainEqual([["_checkpoints", {path: "records"}], null]);
 });
 
 it("all resolves a normalized Firebase identity collection path", async () => {

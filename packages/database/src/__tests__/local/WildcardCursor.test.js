@@ -27,12 +27,27 @@ it("filters leaves and preserves duplicate keys across pages and composition", a
     const {database} = await setup();
     const cursor = database.cursor(pattern, {orderBy: ["uid"], equalTo: "u"});
     expect(await cursor.next()).toEqual([{key: "same", params: {mutual_type: "a"}, value: {mutual_type: "a", mutual_id: "same", uid: "u", id: "x", timestamp: 3}}]);
+    const checkpoint = cursor.position;
+    expect(checkpoint).toMatchObject({key: "same", params: {mutual_type: "a"}});
     expect(await cursor.next()).toEqual([{key: "same", params: {mutual_type: "b"}, value: {mutual_type: "b", mutual_id: "same", uid: "u", id: "z", timestamp: 1}}]);
     expect(await cursor.next()).toEqual([]);
-    expect(cursor.position.finished).toBe(true);
+    expect(cursor.position).toMatchObject({key: "same", params: {mutual_type: "b"}, finished: true});
     const composed = database.cursor([{path: pattern, orderBy: ["uid"], equalTo: "u"},
         {path: ["mutual", {mutual_type: "a"}, "mutual_id"], orderBy: ["uid"], equalTo: "u"}]);
     expect(await composed.next(10)).toHaveLength(2);
+});
+
+it("validates checkpoint params when a leaf key occurs in multiple branches", async () => {
+    const {database} = await setup();
+    const cursor = () => database.cursor(pattern, {orderBy: ["uid"], equalTo: "u"});
+    const checkpoint = {index: 0, key: "same", finished: false};
+    const invalid = cursor();
+    await expect(invalid.all(1, {...checkpoint, params: {mutual_type: "b"}}))
+        .rejects.toThrow("Checkpoint no longer matches cursor order.");
+    expect((await invalid.status()).checkpoint).toBeNull();
+    await expect(cursor().all(1, {...checkpoint, params: {mutual_type: "a"}})).resolves.toBe(1);
+    await expect(cursor().all(1, checkpoint)).resolves.toBe(1);
+    expect(await cursor().status()).toMatchObject({checkpoint: null});
 });
 it("merges query order globally in both directions", async () => {
     const {database} = await setup();

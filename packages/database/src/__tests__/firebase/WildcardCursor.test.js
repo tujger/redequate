@@ -24,8 +24,10 @@ for (const provider of ["firebase", "admin"]) it(`${provider} discovers branches
             {backend: {getDatabaseInstance: () => database}});
     }
     expect(await cursor.next(1)).toEqual([{key: "r1", params: {mutual_type: "a"}, value: {uid: "u", id: "a"}}]);
+    expect(cursor.position).toMatchObject({key: "r1", params: {mutual_type: "a"}});
     expect(await cursor.next(1)).toEqual([{key: "r1", params: {mutual_type: "b"}, value: {uid: "u", id: "b"}}]);
     expect(await cursor.next(1)).toEqual([]);
+    expect(cursor.position).toMatchObject({key: "r1", params: {mutual_type: "b"}, finished: true});
 });
 
 for (const path of [["records"], pattern]) it(`keeps native Firebase cursor types for ${JSON.stringify(path)}`, () => {
@@ -61,7 +63,8 @@ it("collects frontend all() updates across pages without writing records", async
     expect(await cursor.status()).toMatchObject({checkpoint: null, count: 0, state: "ready", updates: new Map()});
     expect(await cursor.all(1)).toBe(3);
     const status = await cursor.status();
-    expect(status).toMatchObject({count: 3, state: "ready", checkpoint: {index: 2, key: "r1", finished: true}});
+    expect(status).toMatchObject({count: 3, state: "ready", checkpoint: null});
+    expect(cursor.position).toMatchObject({index: 2, key: "r1", finished: true});
     expect(status.updates).toEqual(new Map([
         [["mutual", {mutual_type: "a"}, {mutual_id: "r1"}], {uid: "u", edited: true}],
         [["mutual", {mutual_type: "b"}, {mutual_id: "r1"}], null]
@@ -157,8 +160,8 @@ it("all batches Firebase server wildcard records at their captured paths", async
     const backend = {getDatabaseInstance: () => database, getCurrentUser: async () => "admin", request: vi.fn(async (name, path, changes) => {
         if (name === "database.read") {
             if (!status) return null;
-            const {finished, key, index} = status.checkpoint;
-            return {...status, checkpoint: {finished, key, index}};
+            const {finished, key, index, params} = status.checkpoint;
+            return {...status, checkpoint: {finished, key, index, params}};
         }
         status = [...changes].find(([recordPath]) => Array.isArray(recordPath) && recordPath[0] === "_checkpoints")?.[1];
     })};
@@ -166,7 +169,8 @@ it("all batches Firebase server wildcard records at their captured paths", async
         id: "firebase-server-wildcard-all", handle: () => ({uid: "edited"})
     }, {backend});
     expect(await cursor.all(2)).toBe(2);
-    expect(await cursor.status()).toMatchObject({userId: "admin", count: 2, state: "ready"});
+    expect(await cursor.status()).toMatchObject({userId: null, count: 0, state: "ready", checkpoint: null});
+    expect(cursor.position).toMatchObject({key: "r1", params: {mutual_type: "b"}});
     const batches = backend.request.mock.calls.filter(([name]) => name === "database.update");
     expect(batches).toHaveLength(2);
     expect([...batches[0][2].keys()]).toEqual([
@@ -174,5 +178,5 @@ it("all batches Firebase server wildcard records at their captured paths", async
         ["mutual", {mutual_type: "b"}, {mutual_id: "r1"}],
         ["_checkpoints", {path: "mutual:mutual_type"}]
     ]);
-    expect([...batches[1][2].keys()]).toEqual([["_checkpoints", {path: "mutual:mutual_type"}]]);
+    expect([...batches[1][2]]).toEqual([[["_checkpoints", {path: "mutual:mutual_type"}], null]]);
 });

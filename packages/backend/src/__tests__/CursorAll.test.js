@@ -19,27 +19,25 @@ const setup = async () => {
     return {backend, database, cursor};
 };
 
-it("reads ready without writing and commits multi-page changes with status", async () => {
+it("reads ready without writing and deletes the checkpoint after the last page", async () => {
     const {backend, database, cursor} = await setup();
     const first = await cursor({handle: ({key, value}) => key === "a" ? undefined
         : key === "b" ? null : {...value, text: "replaced"}});
     const request = vi.spyOn(backend, "request");
     expect(await first.status()).toEqual({checkpoint: null, count: 0, startedAt: null,
-        updatedAt: null, finishedAt: null, state: "ready"});
+        updatedAt: null, finishedAt: null, state: "ready", userId: null});
     expect(request.mock.calls.some(([name]) => name === "database.update")).toBe(false);
     expect(await first.all(1)).toBe(3);
     expect(await database.read(["posts", {post_id: "a"}])).toEqual({post_id: "a", text: "a"});
     expect(await database.read(["posts", {post_id: "b"}])).toBeUndefined();
     expect(await database.read(["posts", {post_id: "c"}])).toEqual({post_id: "c", text: "replaced"});
-    const status = await first.status();
-    expect(status).toMatchObject({count: 3, state: "ready", checkpoint: {key: "c", finished: true}});
-    expect(status.startedAt).toEqual(expect.any(Number));
-    expect(status.updatedAt).toBeGreaterThanOrEqual(status.startedAt);
-    expect(status.finishedAt).toBeGreaterThanOrEqual(status.startedAt);
+    expect(await first.status()).toMatchObject({count: 0, state: "ready", checkpoint: null});
+    expect(first.position).toMatchObject({key: "c", finished: true});
     const batches = request.mock.calls.filter(([name]) => name === "database.update");
     expect(batches.every(([, path, changes]) => !path.length && changes instanceof Map &&
-        [...changes.keys()].some(key => Array.isArray(key) && key[0] === "meta"))).toBe(true);
+        [...changes.keys()].some(key => Array.isArray(key) && key[0] === "_checkpoints"))).toBe(true);
     expect(batches.flatMap(([, , changes]) => [...changes.keys()])).toContainEqual(["posts", {post_id: "b"}]);
+    expect([...batches.at(-1)[2]]).toContainEqual([["_checkpoints", {path: "posts"}], null]);
 });
 
 it("supports explicit checkpoint and null, and restarts after completion", async () => {
@@ -110,7 +108,7 @@ it("rejects a changed checkpoint before applying the page batch", async () => {
     const external = {checkpoint: {index: 0, key: "external", finished: false}, count: 1,
         startedAt: 1, updatedAt: 1, finishedAt: null, state: "running"};
     const running = await cursor({handle: async ({value}) => {
-        await backend.request("database.update", [], new Map([[["meta", {setting: "cursor:all-posts"}], external]]));
+        await backend.request("database.update", [], new Map([[["_checkpoints", {path: "posts"}], external]]));
         return {...value, text: "changed"};
     }});
     await expect(running.all(1)).rejects.toMatchObject({code: "database/invalid-argument"});
@@ -132,18 +130,32 @@ it("resumes a failed multi-page run from its committed checkpoint", async () => 
     expect(running).toMatchObject({state: "running", count: 1, checkpoint: {key: "a"}});
     expect(await first.status()).toMatchObject({state: "failed", count: 1, checkpoint: {key: "a"}});
     expect(await (await cursor()).all(1)).toBe(3);
-    expect(await first.status()).toMatchObject({state: "ready", count: 3,
-        checkpoint: {key: "c", finished: true}});
+    expect(await first.status()).toMatchObject({state: "ready", count: 0, checkpoint: null});
 });
 
-it("finishes an empty cursor and persists its initial position", async () => {
+it("finishes an empty cursor without leaving a checkpoint", async () => {
     const {backend} = await setup();
     const empty = await backend.request("database.cursor", ["posts", "post_id"], {
         id: "empty-posts", equalTo: "absent"
     });
     expect(await empty.all()).toBe(0);
-    expect(await empty.status()).toMatchObject({state: "ready", count: 0,
-        checkpoint: {index: -1, key: undefined, finished: true}});
+    expect(await empty.status()).toMatchObject({state: "ready", count: 0, checkpoint: null});
+    expect(empty.position).toMatchObject({index: -1, key: undefined, finished: true});
+});
+
+it("retains the last committed checkpoint when the final batch fails", async () => {
+    const {backend, cursor} = await setup();
+    const request = backend.request.bind(backend);
+    const failure = new Error("final batch failed");
+    vi.spyOn(backend, "request").mockImplementation(async (name, ...args) => {
+        const changes = args[1];
+        if (name === "database.update" && changes instanceof Map &&
+            [...changes].some(([path, value]) => path[0] === "_checkpoints" && value === null)) throw failure;
+        return request(name, ...args);
+    });
+    const first = await cursor();
+    await expect(first.all(2)).rejects.toBe(failure);
+    expect(await first.status()).toMatchObject({state: "failed", count: 2, checkpoint: {key: "b"}});
 });
 
 it("exposes all/status on a single source and rejects zero or multiple sources", async () => {
@@ -167,6 +179,6 @@ it('restores an explicit checkpoint without rerunning its already processed hand
     const resumed = await cursor({handle: ({key}) => {handled.push(key);}});
     expect(await resumed.all(1, checkpoint)).toBe(2);
     expect(handled).toEqual(['b', 'c']);
-    expect(await resumed.status()).toMatchObject({state: 'ready', count: 2,
-        checkpoint: {index: 2, key: 'c', finished: true}});
+    expect(await resumed.status()).toMatchObject({state: 'ready', count: 0, checkpoint: null});
+    expect(resumed.position).toMatchObject({index: 2, key: 'c', finished: true});
 });
