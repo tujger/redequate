@@ -1,5 +1,5 @@
 import type BackendBase from "./BackendBase";
-import type {DatabasePathSegment} from "../../../database/src/common/DatabaseTypes";
+import type {DatabaseCursorPosition, DatabasePathSegment} from "../../../database/src/common/DatabaseTypes";
 
 export interface BackendListenerValueEvent {
     params: Record<string, string>;
@@ -17,5 +17,5 @@ export default abstract class BackendListener {
     declare onDelete?: (event: BackendListenerValueEvent) => unknown;
     declare onUpdate?: (event: BackendListenerUpdateEvent) => unknown;
     declare onRepair?: (params?: Record<string, string>) => Promise<unknown>;
-    declare onRebuild?: () => Promise<unknown>;
+    declare onRebuild?: (checkpoint?: DatabaseCursorPosition | null) => Promise<unknown>;
 }
