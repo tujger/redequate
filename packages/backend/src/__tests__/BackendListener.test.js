@@ -1,5 +1,8 @@
 import BackendListener from "../common/BackendListener";
 import {extra as ExtraListener, posts as PostListener} from "../common/handlers";
+import FirebaseBackendServer from "../firebase-server/src/FirebaseBackendServer";
+import LocalBackend from "../local/LocalBackend";
+import DatabaseBase from "../../../database/src/common/DatabaseBase";
 
 it("stores the path and leaves unimplemented events absent", () => {
     class CreateOnly extends BackendListener {
@@ -38,4 +41,27 @@ it("keeps the protected backend on each listener instance", () => {
     expect(first.context()).toBe(firstBackend);
     expect(second.context()).toBe(secondBackend);
     expect(Object.hasOwn(first, "backend")).toBe(true);
+});
+
+it.each([
+    ["Local", () => new LocalBackend({storageId: "rebuild-checkpoint"})],
+    ["Firebase", () => new FirebaseBackendServer()],
+])("forwards the rebuild checkpoint to the %s listener", async (_provider, createBackend) => {
+    const original = Object.getOwnPropertyDescriptor(PostListener.prototype, "onRebuild");
+    const onRebuild = vi.fn().mockResolvedValue("rebuilt");
+    Object.defineProperty(PostListener.prototype, "onRebuild", {value: onRebuild, configurable: true});
+    try {
+        const database = new DatabaseBase();
+        database.setBackend(createBackend());
+        const checkpoint = {index: 3, key: "post", finished: false};
+
+        await expect(database.rebuild(["posts"])).resolves.toBe("rebuilt");
+        await database.rebuild(["posts"], null);
+        await database.rebuild(["posts"], checkpoint);
+
+        expect(onRebuild.mock.calls).toEqual([[], [null], [checkpoint]]);
+    } finally {
+        if (original) Object.defineProperty(PostListener.prototype, "onRebuild", original);
+        else delete PostListener.prototype.onRebuild;
+    }
 });

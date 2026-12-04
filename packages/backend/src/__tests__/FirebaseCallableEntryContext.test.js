@@ -22,6 +22,7 @@ import backend from "../firebase-server/src/backend";
 import create from "../firebase-server/src/database/callable/create";
 import update from "../firebase-server/src/database/callable/update";
 import deleteRecord from "../firebase-server/src/database/callable/delete";
+import rebuild from "../firebase-server/src/database/callable/rebuild";
 import notification from "../firebase-server/src/notification/callable";
 import email from "../firebase-server/src/email/callable";
 
@@ -42,4 +43,15 @@ it.each([
     await endpoint.run({data, auth: {uid: "caller"}, rawRequest: {headers: {authorization: "Bearer test-token"}}});
     expect(seen).toEqual(["caller"]);
     expect(await backend.getCurrentUser()).toBeUndefined();
+});
+
+it.each([
+    [["posts"], []],
+    [[["posts"], null], [null]],
+    [[["posts"], {index: 3, key: "post", finished: false}], [{index: 3, key: "post", finished: false}]],
+    [[["posts"], {index: -1, key: null, finished: false}], [{index: -1, key: undefined, finished: false}]],
+])("decodes the rebuild callable payload %j", async (data, args) => {
+    await rebuild.run({data, auth: {uid: "caller"}});
+    expect(backend.request).toHaveBeenCalledExactlyOnceWith("database.rebuild", ["posts"], ...args);
+    expect(seen).toEqual(["caller"]);
 });
