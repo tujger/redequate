@@ -225,8 +225,9 @@ export default class DatabaseCursor {
                 const {count: pageCount, changes} = await this.#readAllPage(size, recordPath);
                 const position = this.position;
                 const nextCount = count + pageCount;
-                if (!commitPage) {
-                    const {checkpoint: current} = await this.status();
+                const storedStatus = commitPage ? undefined : await this.status();
+                if (storedStatus) {
+                    const {checkpoint: current} = storedStatus;
                     if (current?.index !== committed?.index || current?.key !== committed?.key ||
                         current?.finished !== committed?.finished || !sameParams(current?.params, committed?.params)) {
                         checkpointChanged = true;
@@ -243,8 +244,17 @@ export default class DatabaseCursor {
                     updatedAt: now,
                     userId,
                 };
-                if (commitPage) await commitPage(status, changes);
-                else await this.#writeAllPage(status, changes);
+                if (commitPage) {
+                    await commitPage(status, changes);
+                } else {
+                    if (position.finished && storedStatus &&
+                        (storedStatus.checkpoint !== null || storedStatus.state !== "ready" || storedStatus.updatedAt !== null)) {
+                        const path = this.#statusPath();
+                        if (changes.size) changes.set(path, null);
+                        else await this._backend!.request("database.delete", path);
+                    }
+                    await this.#writeAllPage(status, changes);
+                }
                 count = nextCount;
                 saved = position;
                 committed = position;
@@ -344,17 +354,14 @@ export default class DatabaseCursor {
     }
 
     async #writeAllPage(status: CursorStatus, changes: Map<DatabasePathSegment[], DatabaseValue>): Promise<void> {
-        const path = this.#statusPath();
-        if (status.state === "ready") {
-            changes.set(path, null);
-        } else {
+        if (status.state !== "ready") {
             const {checkpoint} = status;
-            changes.set(path, {
+            changes.set(this.#statusPath(), {
                 ...status,
                 checkpoint: checkpoint ? {...checkpoint, key: checkpoint.key ?? null} : null
             } as unknown as DatabaseValue);
         }
-        await this._backend!.request("database.update", [], changes);
+        if (changes.size) await this._backend!.request("database.update", [], changes);
     }
 
     async #writeAllFailure(
