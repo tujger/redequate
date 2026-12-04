@@ -8,7 +8,7 @@ import deleteRecord from "./methods/delete";
 import rebuild from "./methods/rebuild";
 import repair from "./methods/repair";
 import type {
-    DatabasePathSegment, DatabaseValue, DatabaseOptions,
+    DatabaseCursorPosition, DatabasePathSegment, DatabaseValue, DatabaseOptions,
     DatabaseErrorHandler,
     DatabaseListenerOptions, DatabaseReadOptions, DatabaseCursorOptions
 } from "./DatabaseTypes";
@@ -182,8 +182,8 @@ export default class DatabaseBase {
         return deleteRecord(this._backend, path);
     }
 
-    async rebuild(path: DatabasePathSegment[]): Promise<unknown> {
-        return rebuild(this._backend, path);
+    async rebuild(path: DatabasePathSegment[], checkpoint?: DatabaseCursorPosition | null): Promise<unknown> {
+        return rebuild(this._backend, path, checkpoint);
     }
 
     async repair(path: DatabasePathSegment[]): Promise<unknown> {
