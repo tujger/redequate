@@ -10,12 +10,17 @@ export interface BackendListenerUpdateEvent extends BackendListenerValueEvent {
     previous: unknown;
 }
 
+export interface BackendListenerRebuildEvent {
+    params: Record<string, string>;
+    checkpoint?: DatabaseCursorPosition | null;
+}
+
 export default abstract class BackendListener {
     protected constructor(readonly path: DatabasePathSegment[], protected readonly backend: BackendBase) {}
 
     declare onCreate?: (event: BackendListenerValueEvent) => unknown;
     declare onDelete?: (event: BackendListenerValueEvent) => unknown;
     declare onUpdate?: (event: BackendListenerUpdateEvent) => unknown;
-    declare onRepair?: (params?: Record<string, string>) => Promise<unknown>;
-    declare onRebuild?: (checkpoint?: DatabaseCursorPosition | null) => Promise<unknown>;
+    declare onRepair?: (event: {params: Record<string, string>}) => Promise<unknown>;
+    declare onRebuild?: (event: BackendListenerRebuildEvent) => Promise<unknown>;
 }
