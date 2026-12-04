@@ -173,7 +173,11 @@ export const PostData = function ({allowedExtras = ["like"], database, type = "p
                     cacheDatas.put(_id, _body);
                     resolve(_body);
                 } else {
-                    reject(new Error(`Post not found: ${_id}`))
+                    database.repair(["posts", {post_id: _id}])
+                        .then(result => {
+                            console.log("Invalid posts fixed", result);
+                        });
+                    reject(new Error(`Post not found: ${_id}, fixing.`))
                 }
             }).catch(reject);
         }),
@@ -187,9 +191,9 @@ export const PostData = function ({allowedExtras = ["like"], database, type = "p
             if (!_id) throw new Error("Post not submitted yet.");
             if (!uid) return _body;
             // eslint-disable-next-line camelcase
-            const id_uid = `${_id}_${uid}`;
+            const idUid = `${_id}_${uid}`;
             const value = await database.read(["extra", "extra_id"], {
-                equalTo: id_uid,
+                equalTo: idUid,
                 orderBy: ["id_uid"],
             });
             _extras = {};
@@ -202,7 +206,11 @@ export const PostData = function ({allowedExtras = ["like"], database, type = "p
         },
         fetchPath: async () => {
             if (!_replyTo) return _id;
-            let id = _replyTo, next = null, parentKey = null, rootKey = null, commentKey = null;
+            let id = _replyTo;
+            let next = null;
+            let parentKey = null;
+            let rootKey = null;
+            let commentKey = null;
             while (id) {
                 const value = await database.read(["posts", {post_id: id}])
                 if (value !== undefined) {
@@ -239,17 +247,15 @@ export const PostData = function ({allowedExtras = ["like"], database, type = "p
                 await _body.removeExtra({type: "like", uid});
             }
 
-            // eslint-disable-next-line camelcase
-            const id_uid = `${_id}_${uid}`;
-            // eslint-disable-next-line camelcase
-            const uid_id = `${uid}_${_id}`;
+            const idUid = `${_id}_${uid}`;
+            const uidId = `${uid}_${_id}`;
             const value = {
                 id: _id,
-                id_uid,
+                id_uid: idUid,
                 timestamp: database.TIMESTAMP,
                 type,
                 uid,
-                uid_id,
+                uid_id: uidId,
             };
             const key = await database.create(["extra", "extra_id"], value);
             _extras[type] = {key, value}
@@ -315,23 +321,6 @@ export const PostData = function ({allowedExtras = ["like"], database, type = "p
             cache[path] = cache[path] + change;
             return cache[path];
         },
-        _updateCounter: (path, change, cache) => {
-            return _body._updateVal("_counters", path, change, cache);
-        },
-        // updateTokens: tokens => {
-        //     _tokens = tokens || [];
-        //     _text = _tokens.map(token => {
-        //         if (token.type === "cr") {
-        //             return "\n";
-        //         } else if (token.type === "text") {
-        //             return token.value;
-        //         } else if (token.type) {
-        //             return `$[${token.type}:${token.id}:${token.value}]`;
-        //         } else {
-        //             return token;
-        //         }
-        //     }).join("");
-        // },
         toString: () => {
             return `[PostData] id: \x1b[34m${
                 _id}\x1b[30m, uid: \x1b[34m${
@@ -352,54 +341,3 @@ PostData.Unit = {
 }
 
 export default PostData;
-
-export const dateIndexes = date => {
-    const byYear = "" + date.getUTCFullYear();
-    const byMonth = byYear + fix(date.getUTCMonth() + 1);
-    const byDay = byMonth + fix(date.getUTCDate());
-    const byHour = byDay + fix(date.getUTCHours());
-    return {
-        year: byYear,
-        month: byMonth,
-        day: byDay,
-        hour: byHour,
-    }
-}
-
-const fix = (t, len = 2) => {
-    t = "" + t;
-    while (t.length < len) {
-        t = "0" + t;
-    }
-    return t;
-}
-
-const fixedDate = (date, rightUnit) => {
-    let value = "" + date.getUTCFullYear();
-    if (rightUnit === PostData.Unit.YEAR) return value;
-    value += fix(date.getUTCMonth() + 1);
-    if (rightUnit === PostData.Unit.MONTH) return value;
-    value += fix(date.getUTCDate());
-    if (rightUnit === PostData.Unit.DAY) return value;
-    value += fix(date.getUTCHours());
-    if (rightUnit === PostData.Unit.HOUR) return value;
-    value += fix(date.getUTCMinutes());
-    return value;
-}
-
-export const rangeIndexes = (count, unit) => {
-    let now = new Date();
-    const indexes = [];
-    let diff = 1000 * 60 * 60;
-    if (unit !== PostData.Unit.HOUR) {
-        diff *= 30;
-        if (unit !== PostData.Unit.DAY) {
-            diff *= 12;
-        }
-    }
-    while (indexes.length < count) {
-        indexes.push(fixedDate(now, unit));
-        now = new Date(now.getTime() - diff);
-    }
-    return indexes;
-}
