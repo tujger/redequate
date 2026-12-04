@@ -4,7 +4,8 @@
         ".write": "root.child('roles/' + auth.uid).val() === 'admin'",
         "_checkpoints": {
             ".read": "auth != null && root.child('roles/' + auth.uid).val() === 'admin'",
-            ".write": "auth != null && root.child('roles/' + auth.uid).val() === 'admin'"
+            ".write": "auth != null && root.child('roles/' + auth.uid).val() === 'admin'",
+            "$path": {}
         },
         "_counters": {
             ".read": true,
@@ -131,8 +132,15 @@
         "mutualstamps": {
             "$mutual_type": {
                 "$user_id": {
+                    ".indexOn": [
+                        "mutual_id"
+                    ],
                     ".read": "auth != null && $user_id === auth.uid",
-                    "$mutual_id": {}
+                    "$mutual_id": {
+                        ".indexOn": [
+                            ".value"
+                        ]
+                    }
                 }
             }
         },
