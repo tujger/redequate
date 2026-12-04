@@ -227,7 +227,8 @@ by the development/test workflow.
   delivered subscription additions, subtracts delivered removals, and counts
   repeated deliveries again. `position.index` begins at -1 and advances only
   for returned entries (including headings); `position.key` is the last
-  returned key. `finished` becomes true once a scan has exhausted its query
+  returned key. `position.params` contains any captured branch parameters of that
+  entry. `finished` becomes true once a scan has exhausted its query
   and any buffered entries, possibly requiring a further `next` after a full
   page. Later calls return `[]`.
 - Pages are separate reads, not a transaction. A deleted boundary is included
@@ -247,9 +248,9 @@ by the development/test workflow.
 
 - `DatabaseCursor` defines `all(size = 1, checkpoint?)` and `status()`;
   a composed cursor delegates them only when it has exactly one source.
-  Concrete Firebase and Local cursors store status under `meta/cursor:<id>`;
-  use a stable source cursor `id`
-  to resume from a new instance. An absent status reads as ready with zero count,
+  Server-side Firebase and Local cursors store status under `_checkpoints`,
+  keyed by the resolved collection path with escaped segments joined by `:`.
+  A new cursor on the same path can resume a saved pass. An absent status reads as ready with zero count,
   null checkpoint and null timestamps without creating a record. Omitting the
   checkpoint resumes an unfinished pass; a completed pass starts afresh on a new
   cursor instance. Explicit null starts at the beginning, and an explicit position
@@ -261,7 +262,9 @@ by the development/test workflow.
   no longer matches at that index it fails
   instead of guessing. Defined handler results (including null) are collected
   per page; `next()` does not write them. One backend root batch writes them with the
-  checkpoint and status. On the Firebase frontend, `all()` reads pages without
+  checkpoint and status. After success, the saved checkpoint is removed in the
+  last batch with record changes or by a direct delete if only cleanup remains.
+  On the Firebase frontend, `all()` reads pages without
   status writes; a handler replacement or deletion rejects with
   `database/invalid-argument`. A failed backend page records a failed status while preserving
   the original error when possible. This provides atomic page writes in Firebase
