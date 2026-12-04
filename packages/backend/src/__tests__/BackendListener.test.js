@@ -46,22 +46,38 @@ it("keeps the protected backend on each listener instance", () => {
 it.each([
     ["Local", () => new LocalBackend({storageId: "rebuild-checkpoint"})],
     ["Firebase", () => new FirebaseBackendServer()],
-])("forwards the rebuild checkpoint to the %s listener", async (_provider, createBackend) => {
-    const original = Object.getOwnPropertyDescriptor(PostListener.prototype, "onRebuild");
+])("forwards rebuild and repair events to the %s listener", async (_provider, createBackend) => {
+    const prototype = PostListener.prototype;
+    const originals = Object.getOwnPropertyDescriptors(prototype);
+    const onRepair = vi.fn().mockResolvedValue("repaired");
     const onRebuild = vi.fn().mockResolvedValue("rebuilt");
-    Object.defineProperty(PostListener.prototype, "onRebuild", {value: onRebuild, configurable: true});
+    const hooks = {onRepair, onRebuild};
+    for (const [name, value] of Object.entries(hooks)) {
+        Object.defineProperty(prototype, name, {value, configurable: true});
+    }
     try {
         const database = new DatabaseBase();
         database.setBackend(createBackend());
         const checkpoint = {index: 3, key: "post", finished: false};
 
         await expect(database.rebuild(["posts"])).resolves.toBe("rebuilt");
+        await database.rebuild(["posts", {tag_id: "BBB"}, "post_id"]);
         await database.rebuild(["posts"], null);
-        await database.rebuild(["posts"], checkpoint);
+        await database.rebuild(["posts", {tag_id: "BBB"}], checkpoint);
 
-        expect(onRebuild.mock.calls).toEqual([[], [null], [checkpoint]]);
+        expect(onRebuild.mock.calls).toEqual([
+            [{params: {}}],
+            [{params: {tag_id: "BBB"}}],
+            [{params: {}, checkpoint: null}],
+            [{params: {tag_id: "BBB"}, checkpoint}],
+        ]);
+
+        await expect(database.repair(["posts", {tag_id: "BBB"}, {post_id: "AAA"}])).resolves.toBe("repaired");
+        expect(onRepair).toHaveBeenCalledExactlyOnceWith({params: {tag_id: "BBB", post_id: "AAA"}});
     } finally {
-        if (original) Object.defineProperty(PostListener.prototype, "onRebuild", original);
-        else delete PostListener.prototype.onRebuild;
+        for (const name of Object.keys(hooks)) {
+            if (originals[name]) Object.defineProperty(prototype, name, originals[name]);
+            else delete prototype[name];
+        }
     }
 });
