@@ -10,7 +10,7 @@ export {default as BackendBase} from "./BackendBase";
 export async function requestListenerHook(backend, hook, ...args) {
     const repair = hook === "onRepair";
     if (repair && args.length !== 1) fail("database/invalid-argument", "Expected (path).");
-    const [path] = args;
+    const [path, ...hookArgs] = args;
     const parsed = parsePath(path);
     const fields = parsed.segments.slice(1);
     if (repair && (!fields.length || fields.some(({value}) => typeof value !== "string"))) {
@@ -24,7 +24,7 @@ export async function requestListenerHook(backend, hook, ...args) {
     if (!Listener) fail("database/not-found", "No handler matches the collection path.");
     const listener = new Listener(backend);
     if (typeof listener[hook] !== "function") fail("backend/not-implemented", `The handler does not implement ${hook}.`);
-    if (hook === "onRebuild") return (await listener.onRebuild()) ?? null;
+    if (hook === "onRebuild") return (await listener.onRebuild(...hookArgs)) ?? null;
     const params = Object.fromEntries(fields.map(({name, value}) => [name, value]));
     return (await listener.onRepair(params)) ?? null;
 }
