@@ -180,14 +180,7 @@ export default ({allowOwner = true}) => {
                     database,
                     fetchItemId: item => item.key,
                     onItemError: (error, options) => {
-                        console.log(error, options);
-                        backend.request("fixMutualStamp", {
-                            ...options,
-                            id: options.id,
-                            tag: tag.key,
-                            typeId: "watching"
-                        }).then(console.log)
-                            .catch(console.error);
+                        console.error(error, {options, tag});
                     }
                 })}
                 live

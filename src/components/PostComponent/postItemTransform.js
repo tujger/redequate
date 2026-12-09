@@ -32,21 +32,13 @@ export default (
         // console.log(postData)
         return postData;
     } catch (error) {
-        console.error(item, type, error);
         let code = null;
         if (error && error.message && error.message.indexOf("Post not found") >= 0) code = MutualError.NOT_FOUND;
         if (onItemError) {
             return onItemError(error, {code, id: item.key, uid: user?.id});
         } else {
             if (code === MutualError.NOT_FOUND) {
-                backend.request("fixMutualStamp", {
-                    code,
-                    id: item.key,
-                    uid: item.value,
-                    typeId
-                })
-                    .then(console.log)
-                    .catch(console.error);
+                console.error(error, {item, type});
             } else {
                 throw error;
             }
