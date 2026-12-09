@@ -23,7 +23,9 @@ export async function requestListenerHook(backend, hook, ...args) {
     const Listener = handlers[collection];
     if (!Listener) fail("database/not-found", "No handler matches the collection path.");
     const listener = new Listener(backend);
-    if (typeof listener[hook] !== "function") fail("backend/not-implemented", `The handler does not implement ${hook}.`);
+    if (typeof listener[hook] !== "function") {
+        fail("backend/not-implemented", `${Listener.name} (collection "${collection}") does not implement ${hook}.`);
+    }
     const params = Object.fromEntries(fields.filter(({value}) => typeof value === "string")
         .map(({name, value}) => [name, value]));
     if (hook === "onRebuild") {
