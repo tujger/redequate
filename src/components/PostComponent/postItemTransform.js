@@ -1,6 +1,6 @@
 import {cacheDatas} from "../../controllers/General";
-import UserData from "../../controllers/UserData";
 import {getCurrentUserData} from "../../controllers/useCurrentUserData";
+import UserData from "../../controllers/UserData";
 import {MutualError} from "../MutualComponent";
 import {PostData} from "./PostData";
 
@@ -39,19 +39,6 @@ export default (
             return onItemError(error, {code, id: item.key, uid: user?.id});
         } else {
             if (code === MutualError.NOT_FOUND) {
-                backend.request("fixPost", user && user?.id
-                    ? {
-                        code,
-                        id: item.key,
-                        uid: user?.id
-                    } : {
-                        code,
-                        id: item.key,
-                    }
-                )
-                    .then(console.log)
-                    .catch(console.error);
-
                 backend.request("fixMutualStamp", {
                     code,
                     id: item.key,
