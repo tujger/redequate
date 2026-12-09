@@ -2,6 +2,7 @@ vi.mock("../firebase-server/src/common/firebase", () => ({database: {}, messagin
 
 import FirebaseBackendServer from "../firebase-server/src/FirebaseBackendServer";
 import backend from "../firebase-server/src/backend";
+import authorize from "../firebase-server/src/common/authorize";
 import onCall from "../firebase-server/src/common/onCall";
 
 it("isolates concurrent callable users and restores context after success and failure", async () => {
@@ -76,4 +77,11 @@ it("forwards callable response arguments and preserves return values", async () 
     });
     expect(await endpoint.run({data: "value", auth: {uid: "caller"}}, response)).toBe("value");
     expect(await backend.getCurrentUser()).toBeUndefined();
+});
+
+it("returns an invalid-argument HTTPS error for an invalid authorization key", async () => {
+    const database = {ref: vi.fn()};
+    await expect(authorize({auth: {uid: "caller"}, data: {}}, database, {uid: "invalid/uid"}))
+        .rejects.toMatchObject({code: "invalid-argument", message: "uid must be a database key."});
+    expect(database.ref).not.toHaveBeenCalled();
 });

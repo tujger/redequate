@@ -80,6 +80,58 @@ it("uses Firebase delete when only checkpoint cleanup remains", async () => {
     expect(records.has("_checkpoints/records")).toBe(false);
 });
 
+it("repairs a Firebase tag index across pages and preserves concurrent changes", async () => {
+    const {backend, sdk, page, records, queries} = setup();
+    const path = ["tag", {tag_id: "whisky"}];
+    const index = "_tag/whisky";
+    records.set("tag/whisky", {id: "Whisky-Talk"});
+    records.set(index, {first: "wrong", stale: "old", removed: "dan"});
+    records.set("_tag/other", {first: "untouched"});
+    const text = "Text\u0001$[tag:whiskytalk:Whisky]\u0002";
+    const posts = [
+        ["first", {uid: "alice", text}],
+        ...Array.from({length: 500}, (_, i) => [`middle-${String(i).padStart(3, "0")}`, {uid: "bob", to: "first", text}]),
+        ["removed", {uid: "dan", text}],
+        ["z", {uid: "carol", text}],
+    ];
+    sdk.once.mockImplementation(async ({query}) => {
+        const [start] = query.startAt ?? [];
+        if (start === undefined) records.set(index, {first: "new-author", stale: "old", concurrent: "eve"});
+        return page(posts.filter(([key]) => start === undefined || key >= start).slice(0, query.limitToFirst[0]));
+    });
+
+    await expect(backend.request("database.repair", path)).resolves.toEqual({status: "COMPLETE", result: "Tag fixed"});
+    expect(queries.some(({name}) => name === "startAt")).toBe(true);
+    expect(records.get(index)).toEqual({first: "new-author", concurrent: "eve", z: "carol"});
+    expect(records.get("_tag/other")).toEqual({first: "untouched"});
+});
+
+it("preserves the existing Firebase tag index if a later page fails", async () => {
+    const {backend, sdk, page, records} = setup();
+    records.set("tag/whisky", {id: "whisky"});
+    const index = {stale: "old"};
+    records.set("_tag/whisky", index);
+    const error = new Error("Could not read posts");
+    const record = {uid: "alice", text: "$[tag:whisky:Whisky]"};
+    sdk.once.mockResolvedValueOnce(page(Array.from({length: 500}, (_, i) => [`post-${i}`, record])))
+        .mockRejectedValueOnce(error);
+
+    await expect(backend.request("database.repair", ["tag", {tag_id: "whisky"}])).rejects.toBe(error);
+    expect(records.get("_tag/whisky")).toBe(index);
+});
+
+it("rejects an invalid post author key before replacing the Firebase tag index", async () => {
+    const {backend, sdk, page, records} = setup();
+    records.set("tag/whisky", {id: "whisky"});
+    const index = {stale: "old"};
+    records.set("_tag/whisky", index);
+    sdk.once.mockResolvedValueOnce(page([["post", {uid: "invalid/uid", text: "$[tag:whisky:Whisky]"}]]));
+
+    await expect(backend.request("database.repair", ["tag", {tag_id: "whisky"}]))
+        .rejects.toMatchObject({code: "database/invalid-argument", message: "post.uid must be a database key."});
+    expect(records.get("_tag/whisky")).toBe(index);
+});
+
 it("all resolves a normalized Firebase identity collection path", async () => {
     const {backend, sdk, page, records} = setup();
     sdk.once.mockResolvedValueOnce(page([["a", {text: "old"}]]));

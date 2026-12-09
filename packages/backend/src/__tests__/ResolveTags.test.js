@@ -4,6 +4,8 @@ import LocalBackend from "../local/LocalBackend";
 import LocalDatabase from "../../../database/src/local";
 import PostListener from "../common/handlers/posts";
 import resolveTags from "../common/helpers/resolveTags";
+import {openDatabase} from "../../../database/src/local/connection";
+import {runTransaction, writeStore} from "../local/database/callable/createHelpers";
 
 let backend, database;
 beforeEach(async () => {
@@ -78,4 +80,35 @@ it("unlinks deleted post tags without creating absent tags or deleting tag recor
     expect(await database.read(linkPath("known"))).toBeUndefined();
     expect(await database.read(linkPath("known", "other"))).toBe("someone");
     expect(await database.read(["tag", "tag_id"])).toEqual({known: {tag_id: "known", id: "known"}});
+});
+
+it("repairs a Local tag index from top-level posts", async () => {
+    await backend.request("database.create", tagPath("known"), {id: "Whisky-Talk"});
+    const connection = await openDatabase("resolve-tags");
+    await runTransaction(connection, "readwrite", ["posts"], async transaction => {
+        const store = transaction.objectStore("posts");
+        const text = "$[tag:whiskytalk:Whisky]";
+        await writeStore(store, ["posts", {post_id: "first"}], {uid: "alice", text});
+        await writeStore(store, ["posts", {post_id: "other"}], {uid: "bob", text: "$[tag:other:Other]"});
+        await writeStore(store, ["posts", {post_id: "reply"}], {uid: "carol", text, to: "first"});
+    });
+    await backend.request("database.update", [], new Map([
+        [linkPath("known", "first"), "wrong"],
+        [linkPath("known", "stale"), "old"],
+        [linkPath("other", "first"), "keep"],
+    ]));
+
+    await expect(backend.request("database.repair", tagPath("known")))
+        .resolves.toEqual({status: "COMPLETE", result: "Tag fixed"});
+    expect(await database.read(linkPath("known", "first"))).toBe("alice");
+    for (const key of ["other", "reply", "stale"]) expect(await database.read(linkPath("known", key))).toBeUndefined();
+    expect(await database.read(linkPath("other", "first"))).toBe("keep");
+});
+
+it("rejects an invalid tag key before reading Local records", async () => {
+    const request = vi.spyOn(backend, "request");
+    const path = tagPath("invalid/tag");
+    await expect(backend.request("database.repair", path))
+        .rejects.toMatchObject({code: "database/invalid-argument", message: "tag_id must be a database key."});
+    expect(request).toHaveBeenCalledExactlyOnceWith("database.repair", path);
 });

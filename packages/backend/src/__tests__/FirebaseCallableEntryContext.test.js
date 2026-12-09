@@ -58,11 +58,11 @@ it.each([
 });
 
 it.each([
-    ["onRepair", repair, ["tag", {tag_id: "example"}]],
-    ["onRebuild", rebuild, ["tag"]],
-])("identifies and logs the selected listener when %s is absent", async (hook, endpoint, data) => {
+    ["onRepair", repair, ["alerts", {alert_id: "example"}], 'AlertListener (collection "alerts")'],
+    ["onRebuild", rebuild, ["tag"], 'TagListener (collection "tag")'],
+])("identifies and logs the selected listener when %s is absent", async (hook, endpoint, data, listener) => {
     backend.request.mockRestore();
-    const message = `TagListener (collection "tag") does not implement ${hook}.`;
+    const message = `${listener} does not implement ${hook}.`;
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
         await expect(endpoint.run({data, auth: {uid: "caller"}})).rejects.toMatchObject({code: "unimplemented", message});
