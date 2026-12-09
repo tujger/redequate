@@ -23,6 +23,7 @@ import create from "../firebase-server/src/database/callable/create";
 import update from "../firebase-server/src/database/callable/update";
 import deleteRecord from "../firebase-server/src/database/callable/delete";
 import rebuild from "../firebase-server/src/database/callable/rebuild";
+import repair from "../firebase-server/src/database/callable/repair";
 import notification from "../firebase-server/src/notification/callable";
 import email from "../firebase-server/src/email/callable";
 
@@ -54,4 +55,19 @@ it.each([
     await rebuild.run({data, auth: {uid: "caller"}});
     expect(backend.request).toHaveBeenCalledExactlyOnceWith("database.rebuild", ["posts"], ...args);
     expect(seen).toEqual(["caller"]);
+});
+
+it.each([
+    ["onRepair", repair, ["tag", {tag_id: "example"}]],
+    ["onRebuild", rebuild, ["tag"]],
+])("identifies and logs the selected listener when %s is absent", async (hook, endpoint, data) => {
+    backend.request.mockRestore();
+    const message = `TagListener (collection "tag") does not implement ${hook}.`;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+        await expect(endpoint.run({data, auth: {uid: "caller"}})).rejects.toMatchObject({code: "unimplemented", message});
+        expect(warn).toHaveBeenCalledExactlyOnceWith("[Backend:Callable]", "unimplemented", message);
+    } finally {
+        warn.mockRestore();
+    }
 });
