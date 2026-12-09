@@ -175,7 +175,7 @@ export const PostData = function ({allowedExtras = ["like"], database, type = "p
                 } else {
                     database.repair(["posts", {post_id: _id}])
                         .then(result => {
-                            console.log("Invalid posts fixed", result);
+                            console.log("[PostData] invalid post fixed", result);
                         });
                     reject(new Error(`Post not found: ${_id}, fixing.`))
                 }
