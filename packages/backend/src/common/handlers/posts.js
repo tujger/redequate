@@ -105,8 +105,7 @@ export default class PostListener extends BackendListener {
             end: params.post_id,
             handle({key, params, value}) {
                 found.push({key, params});
-                console.log(">>>>> CURSORED", key, params, "=====>", value);
-                // return null;
+                return null;
             }
         });
         const repaired = await cursor.all(100);
