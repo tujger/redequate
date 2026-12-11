@@ -24,12 +24,13 @@ import tagsReducer from "./tagsReducer";
 
 const Tags = (props) => {
     const {
+        enableRebuild = false,
         forceMode,
         mode: inheritMode = "all",
         filter,
         equals,
         fabLabel = "Add tag",
-        noItemsCoponent = <ItemPlaceholderComponent skeleton={true} pattern={"flat"} label={"No tags found"}/>,
+        noItemsComponent = <ItemPlaceholderComponent skeleton={true} pattern={"flat"} label={"No tags found"}/>,
         ItemProps = {counter: true}
     } = props;
     const backend = useBackend();
@@ -122,7 +123,7 @@ const Tags = (props) => {
     return <>
         <NavigationToolbar
             backButton={null}
-            rightButton={isCurrentUserAdmin
+            rightButton={isCurrentUserAdmin && enableRebuild
                 ? <Button
                     aria-label={t("Common.Rebuild tags")}
                     color={"secondary"}
@@ -150,7 +151,7 @@ const Tags = (props) => {
                 cursor={cursor}
                 ItemComponent={itemComponent}
                 itemTransform={itemTransform}
-                noItemsComponent={noItemsCoponent}
+                noItemsComponent={noItemsComponent}
                 placeholder={<ItemPlaceholderComponent skeleton={true} pattern={"flat"}/>}
             />
         </div>
