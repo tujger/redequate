@@ -1,5 +1,7 @@
 import AddIcon from "@mui/icons-material/Add";
+import FixIcon from "@mui/icons-material/BugReport";
 import React from "react"; // eslint-disable-line no-unused-vars -- Required by the classic JSX build.
+import {useTranslation} from "react-i18next";
 import {connect, useDispatch} from "react-redux";
 import {Link} from "react-router-dom";
 import FlexFabComponent from "../components/FlexFabComponent";
@@ -8,10 +10,13 @@ import LazyListComponent from "../components/LazyListComponent/LazyListComponent
 import MentionedTextComponent from "../components/MentionedTextComponent";
 import MutualSubscribeItem from "../components/MutualComponent/MutualSubscribeItem";
 import NavigationToolbar from "../components/NavigationToolbar";
-import {useDatabase} from "../controllers";
+import ProgressView from "../components/ProgressView";
+import {matchRole, useBackend, useCurrentUserDataValue, useDatabase, UserRole} from "../controllers";
 import {usePages} from "../controllers/General";
 import {mentionTags, mentionUsers} from "../controllers/mentionTypes";
+import notifySnackbar from "../controllers/notifySnackbar";
 import {normalizeSortName} from "../controllers/UserData";
+import Button from "../controls/Button/Button";
 import Select from "../controls/Select/Select";
 import TextField from "../controls/TextField/TextField";
 import baseStyles from "../themes/Base.module.css";
@@ -27,10 +32,14 @@ const Tags = (props) => {
         noItemsCoponent = <ItemPlaceholderComponent skeleton={true} pattern={"flat"} label={"No tags found"}/>,
         ItemProps = {counter: true}
     } = props;
+    const backend = useBackend();
+    const currentUserData = useCurrentUserDataValue();
     const database = useDatabase();
     const dispatch = useDispatch();
     const pages = usePages();
+    const {t} = useTranslation();
 
+    const isCurrentUserAdmin = matchRole([UserRole.ADMIN], currentUserData);
     const mode = forceMode || inheritMode;
 
     const itemComponent = item => {
@@ -52,6 +61,12 @@ const Tags = (props) => {
     const handleFilter = evt => {
         // setState({...state, filter: evt.target.value})
         dispatch({type: tagsReducer.MODE, mode, filter: evt.target.value});
+    }
+    const onRebuild = () => {
+        backend.request("database.rebuild", ["tag"])
+            .then(({result = "Complete"}) => notifySnackbar(result))
+            .catch(notifySnackbar)
+            .finally(() => dispatch(ProgressView.HIDE));
     }
 
     const modeOptions = [
@@ -105,7 +120,19 @@ const Tags = (props) => {
     }
 
     return <>
-        <NavigationToolbar backButton={null}>
+        <NavigationToolbar
+            backButton={null}
+            rightButton={isCurrentUserAdmin
+                ? <Button
+                    aria-label={t("Common.Rebuild tags")}
+                    color={"secondary"}
+                    icon={<FixIcon/>}
+                    onClick={onRebuild}
+                    title={t("Common.Rebuild tags")}
+                    variant={"text"}
+                />
+                : undefined}
+        >
             <Select
                 color={"secondary"}
                 onChange={handleMode}

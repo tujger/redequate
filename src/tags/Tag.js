@@ -50,9 +50,7 @@ export default ({allowOwner = true}) => {
     const isOwner = allowOwner && tag && tag.value && tag.value.uid && tag.value.uid === currentUserData.id;
 
     const fixErrors = () => {
-        backend.request("fixTag", {
-            key: tag.key
-        })
+        backend.request("database.repair", ["tag", {tag_id: tag.key}])
             .then(({result = "Complete"}) => notifySnackbar(result))
             .catch(notifySnackbar)
             .finally(() => dispatch(ProgressView.HIDE));
