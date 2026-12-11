@@ -10,7 +10,7 @@ export default ({backend, text, createIfAbsent}) => {
 
 const pattern = /(\$\[.*?])/g;
 
-const tokenize = (text = "") => {
+export const tokenize = (text = "") => {
     let tokens = text.split(pattern);
     tokens = tokens.map(token => {
         return token.match(/\$\[(\w+):(.*?):(.*)]/) || [token || ""];
