@@ -126,6 +126,8 @@ it("upgrades an existing database and resumes a checkpoint by path with a new cu
     (await openDatabase(storageId, legacy)).close();
 
     const backend = new LocalBackend({storageId});
+    const database = createService(LocalDatabase, {storageId, backend});
+    await database.applySchema({_checkpoints: LOCAL_SCHEMA._checkpoints});
     await backend.request("database.update", [], new Map([
         [["chats", {chat_id: "room-1"}, {message_id: "a"}], {text: "first"}],
         [["chats", {chat_id: "room-1"}, {message_id: "b"}], {text: "second"}]

@@ -80,13 +80,14 @@ it("uses Firebase delete when only checkpoint cleanup remains", async () => {
     expect(records.has("_checkpoints/records")).toBe(false);
 });
 
-it("repairs a Firebase tag index across pages and preserves concurrent changes", async () => {
+it("restores matching Firebase tag links across pages and preserves unrelated concurrent links", async () => {
     const {backend, sdk, page, records, queries} = setup();
     const path = ["tag", {tag_id: "whisky"}];
     const index = "_tag/whisky";
     records.set("tag/whisky", {id: "Whisky-Talk"});
-    records.set(index, {first: "wrong", stale: "old", removed: "dan"});
-    records.set("_tag/other", {first: "untouched"});
+    records.set(index + "/first", "wrong");
+    records.set(index + "/stale", "old");
+    records.set("_tag/other/first", "untouched");
     const text = "Text\u0001$[tag:whiskytalk:Whisky]\u0002";
     const posts = [
         ["first", {uid: "alice", text}],
@@ -96,14 +97,21 @@ it("repairs a Firebase tag index across pages and preserves concurrent changes",
     ];
     sdk.once.mockImplementation(async ({query}) => {
         const [start] = query.startAt ?? [];
-        if (start === undefined) records.set(index, {first: "new-author", stale: "old", concurrent: "eve"});
+        if (start === undefined) records.set(index + "/concurrent", "eve");
         return page(posts.filter(([key]) => start === undefined || key >= start).slice(0, query.limitToFirst[0]));
     });
 
-    await expect(backend.request("database.repair", path)).resolves.toEqual({status: "COMPLETE", result: "Tag fixed"});
+    await expect(backend.request("database.repair", path)).resolves.toEqual({status: "COMPLETE", result: "Tag fixed", "posts processed": 503, "posts restored": 3});
     expect(queries.some(({name}) => name === "startAt")).toBe(true);
-    expect(records.get(index)).toEqual({first: "new-author", concurrent: "eve", z: "carol"});
-    expect(records.get("_tag/other")).toEqual({first: "untouched"});
+    const links = [...records].filter(([key]) => key.startsWith(index + "/"));
+    expect(Object.fromEntries(links)).toEqual({
+        [index + "/first"]: "alice",
+        [index + "/stale"]: "old",
+        [index + "/concurrent"]: "eve",
+        [index + "/removed"]: "dan",
+        [index + "/z"]: "carol",
+    });
+    expect(records.get("_tag/other/first")).toBe("untouched");
 });
 
 it("preserves the existing Firebase tag index if a later page fails", async () => {

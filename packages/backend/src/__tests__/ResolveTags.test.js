@@ -82,7 +82,7 @@ it("unlinks deleted post tags without creating absent tags or deleting tag recor
     expect(await database.read(["tag", "tag_id"])).toEqual({known: {tag_id: "known", id: "known"}});
 });
 
-it("repairs a Local tag index from top-level posts", async () => {
+it("restores matching Local tag links and preserves unrelated links", async () => {
     await backend.request("database.create", tagPath("known"), {id: "Whisky-Talk"});
     const connection = await openDatabase("resolve-tags");
     await runTransaction(connection, "readwrite", ["posts"], async transaction => {
@@ -99,9 +99,10 @@ it("repairs a Local tag index from top-level posts", async () => {
     ]));
 
     await expect(backend.request("database.repair", tagPath("known")))
-        .resolves.toEqual({status: "COMPLETE", result: "Tag fixed"});
+        .resolves.toEqual({status: "COMPLETE", result: "Tag fixed", "posts processed": 3, "posts restored": 1});
     expect(await database.read(linkPath("known", "first"))).toBe("alice");
-    for (const key of ["other", "reply", "stale"]) expect(await database.read(linkPath("known", key))).toBeUndefined();
+    for (const key of ["other", "reply"]) expect(await database.read(linkPath("known", key))).toBeUndefined();
+    expect(await database.read(linkPath("known", "stale"))).toBe("old");
     expect(await database.read(linkPath("other", "first"))).toBe("keep");
 });
 

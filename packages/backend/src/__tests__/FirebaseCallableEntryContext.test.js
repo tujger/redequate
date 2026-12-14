@@ -59,7 +59,7 @@ it.each([
 
 it.each([
     ["onRepair", repair, ["alerts", {alert_id: "example"}], 'AlertListener (collection "alerts")'],
-    ["onRebuild", rebuild, ["tag"], 'TagListener (collection "tag")'],
+    ["onRebuild", rebuild, ["alerts"], 'AlertListener (collection "alerts")'],
 ])("identifies and logs the selected listener when %s is absent", async (hook, endpoint, data, listener) => {
     backend.request.mockRestore();
     const message = `${listener} does not implement ${hook}.`;

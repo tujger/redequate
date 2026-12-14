@@ -10,7 +10,7 @@ const setup = () => {
     const counters = new Map(); const deleted = []; const images = [];
     const backend = {getCurrentUser: vi.fn().mockResolvedValue(undefined), storage: {delete: vi.fn(async url => { images.push(url); })}, request: vi.fn(async (name, target, value, options) => {
         if (name === "database.read") return value?.shallow ? [] : target[0] === "posts" ? {child: {to: "deleted"}} : null;
-        if (name === "database.create" || target === "") return;
+        if (name === "database.create" || (name === "database.update" && value instanceof Map)) return;
         if (name === "database.delete") { deleted.push(target); return null; }
         if (options.mode === "read") return {value: counters.get(JSON.stringify(target)) ?? 3, etag: "initial"};
         counters.set(JSON.stringify(target), value); return {committed: true, value};
