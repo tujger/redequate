@@ -1,4 +1,4 @@
-import "./themes/Base.module.css";
+import "../../themes/Base.module.css";
 import {DeviceUUID} from "device-uuid";
 import {SnackbarProvider} from "notistack";
 import React from "react";
@@ -6,34 +6,34 @@ import {useTranslation} from "react-i18next";
 import PWAPrompt from "react-ios-pwa-prompt";
 import {connect, Provider, useDispatch} from "react-redux";
 import {BrowserRouter, matchPath, Route, Switch, useHistory} from "react-router-dom";
-import {resolveAuth} from "../packages/auth/src";
-import {resolveBackend} from "../packages/backend/src";
-import {resolveDatabase} from "../packages/database/src";
-import {resolveMessaging} from "../packages/messaging/src";
-import {resolveStorage} from "../packages/storage/src";
-import LoadingComponent from "./components/LoadingComponent";
-import SystemAlert from "./components/SystemAlert";
-import {useDatabase} from "./controllers";
-import AppContext from "./controllers/AppContext/AppContext";
-import {cacheDatas, fetchDeviceId, Layout, useMetaInfo, usePages, useStore, useWindowData} from "./controllers/General";
-import {setupReceivingNotifications} from "./controllers/Notifications";
-import notifySnackbar from "./controllers/notifySnackbar";
-import {checkForUpdate} from "./controllers/ServiceWorkerControl";
-import Store, {refreshAll} from "./controllers/Store";
-import textTranslation, {useTextTranslation} from "./controllers/textTranslation";
-import {getCurrentUserData, useCurrentUserDataValue, useSetCurrentUserData} from "./controllers/useCurrentUserData";
-import UserData, {matchRole, needAuth, watchUserChanged} from "./controllers/UserData";
-import {installWrapperControl} from "./controllers/WrapperControl";
-import Button from "./controls/Button/Button";
-import installConsoleError from "./helpers/installConsoleError";
-import initInternationalization from "./helpers/initInternationalization";
-import useBreakpoint from "./helpers/useBreakpoint";
-import {getScrollPosition} from "./helpers/useScrollPosition";
-import {restoreLanguage} from "./reducers/languageReducer";
+import {resolveAuth} from "../../../packages/auth/src";
+import {resolveBackend} from "../../../packages/backend/src";
+import {resolveDatabase} from "../../../packages/database/src";
+import {resolveMessaging} from "../../../packages/messaging/src";
+import {resolveStorage} from "../../../packages/storage/src";
+import LoadingComponent from "../../components/LoadingComponent";
+import SystemAlert from "../../components/SystemAlert";
+import {useDatabase} from "../index";
+import AppContext from "../AppContext/AppContext";
+import {cacheDatas, fetchDeviceId, Layout, useMetaInfo, usePages, useStore, useWindowData} from "../General";
+import {setupReceivingNotifications} from "../Notifications";
+import notifySnackbar from "../notifySnackbar";
+import {checkForUpdate} from "../ServiceWorkerControl";
+import Store, {refreshAll} from "../Store";
+import textTranslation, {useTextTranslation} from "../textTranslation";
+import {getCurrentUserData, useCurrentUserDataValue, useSetCurrentUserData} from "../useCurrentUserData";
+import UserData, {matchRole, needAuth, watchUserChanged} from "../UserData";
+import {installWrapperControl} from "../WrapperControl";
+import Button from "../../controls/Button/Button";
+import installConsoleError from "../../helpers/installConsoleError";
+import initInternationalization from "../../helpers/initInternationalization";
+import useBreakpoint from "../../helpers/useBreakpoint";
+import {getScrollPosition} from "../../helpers/useScrollPosition";
+import {restoreLanguage} from "../../reducers/languageReducer";
 
-const BottomToolbarLayout = React.lazy(() => import("./layouts/BottomToolbarLayout/BottomToolbarLayout"));
-const ResponsiveDrawerLayout = React.lazy(() => import("./layouts/ResponsiveDrawerLayout/ResponsiveDrawerLayout"));
-const TopBottomMenuLayout = React.lazy(() => import("./layouts/TopBottomMenuLayout/TopBottomMenuLayout"));
+const BottomToolbarLayout = React.lazy(() => import("../../layouts/BottomToolbarLayout/BottomToolbarLayout"));
+const ResponsiveDrawerLayout = React.lazy(() => import("../../layouts/ResponsiveDrawerLayout/ResponsiveDrawerLayout"));
+const TopBottomMenuLayout = React.lazy(() => import("../../layouts/TopBottomMenuLayout/TopBottomMenuLayout"));
 
 const iOS = typeof window !== "undefined" && /iPad|iPhone|iPod/.test(navigator.userAgent);
 
@@ -427,7 +427,7 @@ const DispatcherInitialized = (props) => {
     const pages = usePages(buildPages ? buildPages() : {});
     const menu = givenMenu(pages);
 
-    console.log("[Context]", {auth, backend, database, messaging, storage});
+    console.log("[Dispatcher]", {auth, backend, database, messaging, storage});
 
     return <AppContext value={{auth, backend, database, messaging, storage}}>
         <Provider store={store}>
