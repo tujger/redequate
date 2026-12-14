@@ -82,7 +82,7 @@ export default () => {
         {
             input: {
                 index: 'src/index.js',
-                Dispatcher: 'src/Dispatcher.js',
+                Dispatcher: 'src/controllers/Dispatcher/index.js',
 
                 // controllers
                 DateFormat: 'src/controllers/DateFormat.js',

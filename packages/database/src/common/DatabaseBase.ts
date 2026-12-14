@@ -125,7 +125,7 @@ export default class DatabaseBase {
         };
         return this.run(() => {
             const {onChange, onChildAdd, onChildChange, onChildRemove, orderBy} = options;
-            const wrap = <T>(name: string, callback: ((value: T) => void) | undefined, argument: string) => {
+            const wrap = <T,>(name: string, callback: ((value: T) => void) | undefined, argument: string) => {
                 if (!(callback instanceof Function)) {
                     return callback;
                 }

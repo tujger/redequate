@@ -102,7 +102,7 @@ const createBuild = ({input, output, sources, clean = [output]}, dependencies) =
             configFile: false,
             extensions: [".ts", ".tsx"],
             include: [...sources.map(directory => `${directory}**/*.{ts,tsx}`), ...sharedModules],
-            presets: ["@babel/preset-react", ["@babel/preset-typescript", {allowDeclareFields: true}]],
+            presets: ["@babel/preset-react", "@babel/preset-typescript"],
         }),
         json(),
         nodeResolve({extensions: [".mjs", ".js", ".json", ".node", ".ts", ".tsx"]}),
