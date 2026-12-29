@@ -2,7 +2,7 @@ import createService from "../../../../../src/__tests__/createService";
 import {IDBFactory} from "fake-indexeddb";
 import LocalDatabase from "../../local";
 import LocalBackend from "../../../../backend/src/local/LocalBackend";
-import {openDatabase} from "../../local/helpers";
+import {openDatabase} from "../../local/helpers/records";
 import {convertStores, LOCAL_SCHEMA} from "../../local/storeSchema";
 import stores from "../../local/stores.json";
 
@@ -81,7 +81,7 @@ it("adds declared indexes without rewriting records or changing native primary k
     }}});
     const after = await database.read(["audit", {audit_id: "a"}]);
     expect(after).toEqual(before);
-    expect(await database.read(["audit", {category: "books"}], {orderBy: "category", equalTo: "books"}))
+    expect(await database.read(["audit", {category: "books"}], {orderBy: ["category"], equalTo: "books"}))
         .toEqual({a: before});
     let connection = await openDatabase("schema-add-index");
     const version = connection.version;
@@ -117,4 +117,69 @@ it("keeps configured collections instance-scoped and provider stores separate", 
     await expect(database.applySchema({$auth: {keyPath: "id", autoIncrement: false, indexes: {}}})).rejects.toBeInstanceOf(TypeError);
     await expect(new LocalBackend({storageId: "schema-scope"}).request("database.create", ["$auth", {id: "a"}], {}))
         .rejects.toMatchObject({code: "database/invalid-argument"});
+});
+
+it("upgrades an existing database and resumes a checkpoint by path with a new cursor", async () => {
+    const storageId = "schema-checkpoints-upgrade";
+    const legacy = {...LOCAL_SCHEMA};
+    delete legacy._checkpoints;
+    (await openDatabase(storageId, legacy)).close();
+
+    const backend = new LocalBackend({storageId});
+    const database = createService(LocalDatabase, {storageId, backend});
+    await database.applySchema({_checkpoints: LOCAL_SCHEMA._checkpoints});
+    await backend.request("database.update", [], new Map([
+        [["chats", {chat_id: "room-1"}, {message_id: "a"}], {text: "first"}],
+        [["chats", {chat_id: "room-1"}, {message_id: "b"}], {text: "second"}]
+    ]));
+    const path = ["chats", {chat_id: "room-1"}, "message_id"];
+    vi.spyOn(backend, "getCurrentUser").mockResolvedValueOnce("alice").mockResolvedValueOnce("bob");
+    const first = await backend.request("database.cursor", path, {
+        handle: ({key}) => {
+            if (key === "b") throw new Error("Second page failed");
+            return {text: "first saved"};
+        }
+    });
+    await expect(first.all(1)).rejects.toThrow("Second page failed");
+    const failed = await backend.request("database.read", ["_checkpoints", {path: "chats:room-1"}]);
+    expect(failed).toMatchObject({
+        userId: "alice", state: "failed", checkpoint: {key: "a"}, count: 1
+    });
+    expect(failed).not.toHaveProperty("cursorId");
+    expect(failed).not.toHaveProperty("initiator");
+    const handle = vi.fn();
+    const resumed = await backend.request("database.cursor", path, {handle});
+    expect(resumed.id).not.toBe(first.id);
+    expect(await resumed.all(1)).toBe(2);
+    expect(handle.mock.calls.map(([entry]) => entry.key)).toEqual(["b"]);
+    const completed = await resumed.status();
+    expect(completed).toMatchObject({
+        userId: null, state: "ready", checkpoint: null, count: 0
+    });
+    expect(resumed.position).toMatchObject({key: "b", finished: true});
+    expect(completed).not.toHaveProperty("cursorId");
+    expect(completed).not.toHaveProperty("initiator");
+    expect(await backend.request("database.read", ["chats", {chat_id: "room-1"}, {message_id: "a"}]))
+        .toMatchObject({text: "first saved"});
+});
+
+it("uses a compound Local record path for both next() and all() through the backend", async () => {
+    const storageId = "schema-backend-cursor-record-path";
+    (await openDatabase(storageId)).close();
+    const backend = new LocalBackend({storageId});
+    const record = ["chats", {chat_id: "room-1"}, {message_id: "a"}];
+    await backend.request("database.update", [], new Map([[record, {text: "original"}]]));
+    const request = vi.spyOn(backend, "request");
+    const path = ["chats", {chat_id: "room-1"}];
+
+    const paged = await backend.request("database.cursor", path, {handle: () => ({text: "next"})});
+    expect(await paged.next(1)).toMatchObject([{key: "a", value: {text: "next"}}]);
+    const full = await backend.request("database.cursor", path, {handle: () => ({text: "all"})});
+    expect(await full.all(1)).toBe(1);
+
+    expect(request).toHaveBeenCalledWith("database.update", record, null, {mode: "read"});
+    const batch = request.mock.calls.find(([name, path, value]) =>
+        name === "database.update" && !path.length && value instanceof Map);
+    expect([...batch[2].keys()]).toEqual([record, ["_checkpoints", {path: "chats:room-1"}]]);
+    expect(await backend.request("database.read", record)).toMatchObject({text: "all"});
 });

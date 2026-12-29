@@ -6,10 +6,10 @@ import LocalBackend from "../local/LocalBackend";
 vi.mock("../local/database/installListeners", () => ({installListeners: vi.fn()}));
 
 import UserListener from "../common/handlers/users_public";
-import resolvePath from "../../../database/src/common/resolvePath";
+import resolvePath from "../../../database/src/common/helpers/resolvePath";
 import DatabaseCursor from "../../../database/src/common/DatabaseCursor";
 import createCursor from "../common/helpers/createCursor";
-import parsePath from "../../../database/src/firebase/parsePath";
+import parsePath from "../../../database/src/firebase/helpers/parsePath";
 
 const setup = data => {
     const get = path => path.split("/").filter(Boolean).reduce((node, key) => node?.[key], data) ?? null;
@@ -25,7 +25,7 @@ const setup = data => {
         request: vi.fn(async (name, path, options) => {
             if (name === "database.create") return;
             if (name === "database.update") {
-                if (path !== "") {
+                if (path.length) {
                     expect(options).toBeNull();
                     deleted.push(resolvePath(path));
                     setNull(resolvePath(path));
@@ -50,10 +50,11 @@ const setup = data => {
             if (name === "database.cursor") {
                 class SourceCursor extends DatabaseCursor {
                     constructor(target, query) {
-                        super(query, target);
+                        super(target, query, {backend});
                         this.query = query;
                     }
-                    async next(size) {
+                    async next(size, handle = this.handle) {
+                        await super.next(size, handle);
                         if (!this.records) {
                             const walk = (segments, parent = "", params = {}) => {
                                 if (!segments.length) return [{parent, params}];
@@ -75,15 +76,19 @@ const setup = data => {
                         while (this.offset < this.records.length && page.length < size) {
                             const {parent, ...record} = this.records[this.offset++];
                             if (get(`${parent}/${record.key}`) === null) continue;
-                            const replacement = await this.query.handle(record);
+                            const replacement = await handle?.(record);
                             if (replacement === null) {
-                                await backend.request("database.update", `${parent}/${record.key}`, null);
+                                await backend.request("database.update", [
+                                    ...parent.split("/"), {[this.path.at(-1)]: record.key}
+                                ], null);
                             } else {
                                 expect(replacement).toBeUndefined();
                                 page.push(record);
                             }
                         }
-                        this._position = {finished: this.offset >= this.records.length};
+                        this._count += page.length;
+                        this._position = Object.freeze({index: this.position.index + page.length,
+                            key: page.at(-1)?.key ?? this.position.key, finished: this.offset >= this.records.length});
                         return page;
                     }
                 }
@@ -173,7 +178,7 @@ it("propagates failed cleanup instead of recording successful deletion activity"
     const {listener, backend} = setup({posts: {own: {uid: "gone"}}});
     const invoke = backend.request.getMockImplementation();
     const error = new Error("delete failed");
-    backend.request.mockImplementation((name, ...args) => name === "database.update" && args[0] !== ""
+    backend.request.mockImplementation((name, ...args) => name === "database.update" && args[0].length
         ? Promise.reject(error) : invoke(name, ...args));
     await expect(run(listener)).rejects.toBe(error);
     expect(backend.request.mock.calls.some(([name]) => name === "database.create")).toBe(false);
@@ -186,7 +191,7 @@ it("cleans concrete paths through real LocalBackend reads, batches and cursors",
         const database = createLocalDatabase({storageId});
         await database.read(["posts"]);
         const local = new LocalBackend({storageId});
-        await local.request("database.update", "", new Map([
+        await local.request("database.update", [], new Map([
             [["posts", {post_id: "own"}], {uid: "gone"}],
             [["posts", {post_id: "keep"}], {uid: "reader"}],
             [["extra", {extra_id: "own"}], {uid: "gone", id: "keep", type: "like"}],
@@ -283,7 +288,7 @@ it("cleans personal and authored stamps across types through real LocalBackend v
         await database.read(["mutualstamps"]);
         const local = new LocalBackend({storageId});
         const stamp = (type, uid, id) => ["mutualstamps", {mutual_type: type}, {user_id: uid}, {mutual_id: id}];
-        await local.request("database.update", "", new Map([
+        await local.request("database.update", [], new Map([
             [stamp("watching", "gone", "foreign"), "other"],
             [stamp("watching", "gone", "overlap"), "gone"],
             [stamp("watching", "reader", "authored"), "gone"],

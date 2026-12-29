@@ -1,4 +1,4 @@
-import {baseRules, resolveRules} from "../../firebase/rules.mjs";
+import {baseRules, resolveRules} from "../../../../../tooling/resolve-firebase-rules.mjs";
 
 it("loads composed production Rules and preserves real REST access, validation and index behavior", async () => {
     const host = process.env.FIREBASE_DATABASE_EMULATOR_HOST;
@@ -39,6 +39,7 @@ it("loads composed production Rules and preserves real REST access, validation a
         [`alerts/${uid}/alert1`, "self", "self"],
         ["chats/rules-test/message1", "all", "all"],
         ["chats/rules-test/!meta", "all", "all"],
+        ["_checkpoints/chats:rules-test", "admin", "admin"],
         [`mutualstamps/follows/${uid}/mutual1`, "self", "admin"],
         [`mutualstamps/_my/${uid}/mutual1`, "self", "admin"],
         ["_tag/rules-test/post1", "all", "admin"]
@@ -74,7 +75,7 @@ it("loads composed production Rules and preserves real REST access, validation a
                 }
             }
             await request(`alerts/${uid}`, "PUT", {a: {timestamp: 2}, b: {timestamp: 1}});
-            const query = await request(`alerts/${uid}`, "GET", undefined, users.A.idToken, {orderBy: "timestamp", equalTo: 1});
+            const query = await request(`alerts/${uid}`, "GET", undefined, users.A.idToken, {orderBy: ["timestamp"], equalTo: 1});
             expect(query).toEqual({status: 200, body: {b: {timestamp: 1}}});
             for (const value of [null, "text", 42, true, {nested: {x: 1}}]) {
                 expect((await request(`alerts/${uid}/a`, "PUT", value, users.A.idToken)).status).toBe(200);
@@ -88,9 +89,9 @@ it("loads composed production Rules and preserves real REST access, validation a
         const requestValue = {uid: requester, id: recipient, timestamp: 123};
         expect((await request(requestPath, "PUT", requestValue, users.A.idToken)).status).toBe(200);
         expect((await request("mutualrequests/rules-test", "GET", undefined, users.A.idToken,
-            {orderBy: "uid", equalTo: requester})).body).toEqual({request1: requestValue});
+            {orderBy: ["uid"], equalTo: requester})).body).toEqual({request1: requestValue});
         expect((await request("mutualrequests/rules-test", "GET", undefined, users.B.idToken,
-            {orderBy: "id", equalTo: recipient})).body).toEqual({request1: requestValue});
+            {orderBy: ["id"], equalTo: recipient})).body).toEqual({request1: requestValue});
         expect((await request(requestPath, "PATCH", {accepted: true}, users.B.idToken)).status).toBe(200);
         expect((await request(requestPath, "PATCH", {uid: recipient}, users.B.idToken)).status).toBe(401);
         expect((await request(requestPath)).body).toEqual({...requestValue, accepted: true});
@@ -99,10 +100,10 @@ it("loads composed production Rules and preserves real REST access, validation a
         expect((await request("rule_validation/check", "PUT", 7, users.Admin.idToken)).status).toBe(401);
         expect((await request("rule_validation/check", "DELETE", undefined, users.Admin.idToken)).status).toBe(200);
         await request("posts/rules-index", "PUT", {created: 123});
-        expect((await request("posts", "GET", undefined, users.Admin.idToken, {orderBy: "created", equalTo: 123})).body)
+        expect((await request("posts", "GET", undefined, users.Admin.idToken, {orderBy: ["created"], equalTo: 123})).body)
             .toEqual({"rules-index": {created: 123}});
     } finally {
-        for (const path of [`alerts/${uid}`, "chats/rules-test", `mutualstamps/follows/${uid}`,
+        for (const path of [`alerts/${uid}`, "chats/rules-test", "_checkpoints/chats:rules-test", `mutualstamps/follows/${uid}`,
             `mutualstamps/_my/${uid}`, "_tag/rules-test", "mutualrequests/rules-test", `roles/${admin}`, "rule_validation", "posts/rules-index"]) {
             await request(path, "DELETE");
         }

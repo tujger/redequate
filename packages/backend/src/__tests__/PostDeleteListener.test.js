@@ -10,7 +10,7 @@ const setup = () => {
     const counters = new Map(); const deleted = []; const images = [];
     const backend = {getCurrentUser: vi.fn().mockResolvedValue(undefined), storage: {delete: vi.fn(async url => { images.push(url); })}, request: vi.fn(async (name, target, value, options) => {
         if (name === "database.read") return value?.shallow ? [] : target[0] === "posts" ? {child: {to: "deleted"}} : null;
-        if (name === "database.create" || target === "") return;
+        if (name === "database.create" || (name === "database.update" && value instanceof Map)) return;
         if (name === "database.delete") { deleted.push(target); return null; }
         if (options.mode === "read") return {value: counters.get(JSON.stringify(target)) ?? 3, etag: "initial"};
         counters.set(JSON.stringify(target), value); return {committed: true, value};
@@ -22,7 +22,7 @@ it("decrements the author's posts then total, deletes children, then images", as
     await listener.onDelete({params, value: {uid: "author", images: ["one", "two"]}});
     expect([...counters]).toEqual([[JSON.stringify(["_counters", {id: "author"}, "posts"]), 2], [JSON.stringify(["_counters", {id: "total"}, "posts"]), 2]]);
     expect(backend.request.mock.calls.filter(([name, target]) => (name === "database.read" || name === "database.delete") && target[0] === "posts")).toEqual([
-        ["database.read", ["posts"], {orderBy: "to", equalTo: "deleted"}],
+        ["database.read", ["posts"], {orderBy: ["to"], equalTo: "deleted"}],
         ["database.delete", ["posts", {post_id: "child"}]],
     ]);
     expect(deleted).toEqual([["posts", {post_id: "child"}]]); expect(images).toEqual(["one", "two"]);

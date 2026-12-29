@@ -16,7 +16,6 @@ const path = ["posts", {post_id: "p1"}];
 const forProvider = (provider, backend, onError) => provider === "firebase"
     ? createService(FirebaseDatabase, {firebase: {app: {}}, backend, onError})
     : createService(LocalDatabase, {backend, onError});
-const address = provider => provider === "firebase" ? "posts/p1" : path;
 const snapshot = (value, etag = "initial") => ({value, etag});
 const commit = value => ({committed: true, value});
 
@@ -29,7 +28,7 @@ describe.each(["local", "firebase"])("%s update preparation", provider => {
         expect(database).not.toHaveProperty("_encodeUpdateBatch");
         const update = vi.spyOn(DatabaseBase.prototype, "update");
         await database.update(path, {added: 1});
-        expect(update).toHaveBeenCalledExactlyOnceWith(address(provider), {added: 1});
+        expect(update).toHaveBeenCalledExactlyOnceWith(path, {added: 1});
         expect(backend.request.mock.calls[1][2]).toEqual({keep: true, added: 1});
     });
 
@@ -38,7 +37,7 @@ describe.each(["local", "firebase"])("%s update preparation", provider => {
         const database = forProvider(provider, backend), update = vi.spyOn(DatabaseBase.prototype, "update");
         const updates = new Map([[path, {complete: true}]]);
         await database.update(updates);
-        expect(update).toHaveBeenCalledExactlyOnceWith(provider === "firebase" ? {"posts/p1": {complete: true}} : updates);
+        expect(update).toHaveBeenCalledExactlyOnceWith(updates);
     });
 
     it.each(["preparation", "backend"])("handles a %s error once even when onError throws", async phase => {
@@ -58,8 +57,8 @@ describe.each(["local", "firebase"])("%s update preparation", provider => {
         const backend = {request: vi.fn().mockResolvedValueOnce(snapshot(before)).mockResolvedValueOnce(commit(after))};
         expect(await forProvider(provider, backend).update(path, {nested: {next: 2}, obsolete: null})).toBeUndefined();
         expect(backend.request.mock.calls).toEqual([
-            ["database.update", address(provider), null, {mode: "read"}],
-            ["database.update", address(provider), after, {mode: "replace", etag: "initial"}]
+            ["database.update", path, null, {mode: "read"}],
+            ["database.update", path, after, {mode: "replace", etag: "initial"}]
         ]);
         expect(before).toEqual({keep: true, nested: {old: 1}, obsolete: true});
         expect(getFunctions).not.toHaveBeenCalled();
@@ -71,7 +70,7 @@ describe.each(["local", "firebase"])("%s update preparation", provider => {
         const backend = {request: vi.fn().mockResolvedValueOnce(snapshot(before)).mockResolvedValueOnce(commit(after))};
         await forProvider(provider, backend).update(["posts"], {p1: {a: 3}, p3: null, p4: 0});
         expect(backend.request.mock.calls[1]).toEqual([
-            "database.update", provider === "firebase" ? "posts" : ["posts"], after, {mode: "replace", etag: "initial"}
+            "database.update", ["posts"], after, {mode: "replace", etag: "initial"}
         ]);
     });
 
@@ -104,7 +103,7 @@ describe.each(["local", "firebase"])("%s update preparation", provider => {
         await forProvider(provider, backend).update(path, {added: true});
         expect(backend.request.mock.calls[1][2]).toEqual({keep: 1, added: true});
         expect(backend.request.mock.calls[2]).toEqual([
-            "database.update", address(provider), {keep: 2, concurrent: true, added: true}, {mode: "replace", etag: "fresh"}
+            "database.update", path, {keep: 2, concurrent: true, added: true}, {mode: "replace", etag: "fresh"}
         ]);
     });
 
@@ -137,7 +136,7 @@ describe.each(["local", "firebase"])("%s update preparation", provider => {
             });
             expect(await forProvider(provider, backend).update(path, callback)).toEqual(original);
             expect(value).toEqual(original);
-            expect(backend.request).toHaveBeenCalledExactlyOnceWith("database.update", address(provider), null, {mode: "read"});
+            expect(backend.request).toHaveBeenCalledExactlyOnceWith("database.update", path, null, {mode: "read"});
             expect(callback).toHaveBeenCalledOnce();
         }
     );
@@ -161,8 +160,8 @@ describe.each(["local", "firebase"])("%s update preparation", provider => {
         expect(fresh).toEqual({count: 3});
         expect(callback).toHaveBeenCalledTimes(2);
         expect(backend.request.mock.calls).toEqual([
-            ["database.update", address(provider), null, {mode: "read"}],
-            ["database.update", address(provider), {count: 2}, {mode: "replace", etag: "initial"}]
+            ["database.update", path, null, {mode: "read"}],
+            ["database.update", path, {count: 2}, {mode: "replace", etag: "initial"}]
         ]);
     });
 
@@ -178,8 +177,8 @@ describe.each(["local", "firebase"])("%s update preparation", provider => {
         const backend = {request: vi.fn().mockResolvedValue(null)};
         const updates = new Map([[path, {complete: true}], [["roles", {user_id: "u"}], null]]);
         expect(await forProvider(provider, backend).update(updates)).toBeUndefined();
-        expect(backend.request).toHaveBeenCalledExactlyOnceWith("database.update", "",
-            provider === "firebase" ? {"posts/p1": {complete: true}, "roles/u": null} : updates);
+        expect(backend.request).toHaveBeenCalledExactlyOnceWith("database.update", [],
+            updates);
     });
 
     it("reports errors once through the effective onError", async () => {
@@ -245,9 +244,9 @@ it("implements common saving in DatabaseBase and retains the prepared batch form
     backend.request.mockResolvedValue(null);
     const updates = new Map([[path, {complete: true}]]);
     await database.update(updates);
-    expect(backend.request).toHaveBeenCalledExactlyOnceWith("database.update", "", updates);
+    expect(backend.request).toHaveBeenCalledExactlyOnceWith("database.update", [], updates);
     backend.request.mockClear();
     const prepared = {"posts/p1": {complete: true}};
-    await database.update(prepared);
-    expect(backend.request).toHaveBeenCalledExactlyOnceWith("database.update", "", prepared);
+    await expect(database.update(prepared)).rejects.toMatchObject({code: "database/invalid-argument"});
+    expect(backend.request).not.toHaveBeenCalled();
 });

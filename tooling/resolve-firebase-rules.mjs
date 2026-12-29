@@ -1,4 +1,4 @@
-import sourceRules from "./database.rules.json" with {type: "json"};
+import sourceRules from "../packages/database/src/firebase/database.rules.json" with {type: "json"};
 
 const own = (object, key) => Object.hasOwn(object, key);
 const object = value => value !== null && typeof value === "object" &&

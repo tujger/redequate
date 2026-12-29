@@ -23,7 +23,7 @@ function observe(backend, path) {
     stops.push(onEvents(listener)(backend));
     return listener;
 }
-const patch = (backend, entries) => backend.request("database.update", "", new Map(entries));
+const patch = (backend, entries) => backend.request("database.update", [], new Map(entries));
 const field = key => ["meta", {setting: key}];
 
 it("delivers maintenance events and activity through the real MetaListener", async () => {

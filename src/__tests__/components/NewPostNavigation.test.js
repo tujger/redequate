@@ -1,7 +1,6 @@
 import createService from "../createService";
 import LocalDatabase from "../../../packages/database/src/local";
 import LocalBackend from "../../../packages/backend/src/local/LocalBackend";
-import onEvents from "../../../packages/backend/src/local/database/onEvents";
 import React, {act} from "react";
 import {Provider} from "react-redux";
 import {createStore} from "redux";
@@ -153,43 +152,32 @@ it("passes a server creation error to onError without completing publication", a
 });
 
 
-const editComposer = async (provider, {failure} = {}) => {
-    const oldEdit = Object.freeze({timestamp: 1, uid: "original-editor"});
-    const editPostData = {id: "edited-post", text: "old text", images: ["old.jpg"], edit: Object.freeze({old: oldEdit})};
+const editComposer = async provider => {
+    const oldEdit = {timestamp: 1, uid: "original-editor"};
+    const editPostData = {id: "edited-post", text: "old text", images: ["old.jpg"], edit: {old: oldEdit}};
     const initial = {uid: "author", to: 0, text: editPostData.text, images: editPostData.images, edit: editPostData.edit};
     let saved = structuredClone(initial);
-    let unsubscribe = () => {};
-    const changed = vi.fn();
     if (provider === "local") {
         const storageId = `post-edit-${crypto.randomUUID()}`;
         context.backend = new LocalBackend({storageId});
         context.database = createService(LocalDatabase, {storageId, backend: context.backend});
         await context.database.read(["posts"]);
         await context.backend.request("database.create", ["posts", {post_id: editPostData.id}], initial);
-        unsubscribe = onEvents({path: ["posts", "post_id"], onUpdate: changed})(context.backend);
-        if (failure) {
-            const request = context.backend.request.bind(context.backend);
-            vi.spyOn(context.backend, "request").mockImplementation((name, ...args) =>
-                name === "database.update" && args[0] === "" ? Promise.reject(failure) : request(name, ...args));
-        }
     } else {
         const fixture = createFirebase();
-        context.backend = {TIMESTAMP: {".sv": "timestamp"}, request: vi.fn(async (name, path, changes) => {
-            expect(name).toBe("database.update");
-            expect(path).toBe("");
-            if (failure) throw failure;
-            const next = structuredClone(saved);
-            for (const [path, value] of Object.entries(changes)) {
-                const names = path.split("/").slice(2);
-                let parent = next;
-                for (const name of names.slice(0, -1)) parent = parent[name] ??= {};
-                const prepared = JSON.parse(JSON.stringify(value), (_, value) =>
-                    value?.[".sv"] === "timestamp" ? Date.now() : value);
-                if (prepared === null) delete parent[names.at(-1)];
-                else parent[names.at(-1)] = prepared;
+        context.backend = {TIMESTAMP: {".sv": "timestamp"}, request: vi.fn(async (name, path, value) => {
+            if (name === "database.create") {
+                expect(path).toEqual(["posts", {post_id: editPostData.id}, {edit: "edit"}, "edit_id"]);
+                saved.edit["new-edit"] = {...value, timestamp: Date.now()};
+                return "new-edit";
             }
-            saved = next;
-            return null;
+            expect(name).toBe("database.update");
+            expect(path).toEqual([]);
+            for (const [target, change] of value) {
+                const field = target.at(-1);
+                if (change === null) delete saved[field];
+                else saved[field] = change;
+            }
         })};
         context.database = createService(FirebaseDatabase, {firebase: fixture.firebase, backend: context.backend});
     }
@@ -206,7 +194,7 @@ const editComposer = async (provider, {failure} = {}) => {
     </Router></Provider>, container));
     await act(async () => container.querySelector("button").click());
     await vi.waitFor(() => expect(document.querySelector("[data-change-text]")).not.toBeNull());
-    return {editPostData, creates, updates, complete, error, changed, unsubscribe,
+    return {id: editPostData.id, creates, updates, complete, error,
         read: () => provider === "local" ? context.database.read(["posts", {post_id: editPostData.id}]) : saved};
 };
 const sendEdit = async expected => {
@@ -221,53 +209,56 @@ for (const provider of ["local", "firebase"]) {
         ["text", "[data-change-text]", "edited text", ["old.jpg"]],
         ["images", "[data-replace-images]", "old text", ["new.jpg"]],
         ["removed images", "[data-remove-images]", "old text", []],
-    ])(`saves %s and history in one ${provider} update`, async (_, selector, text, images) => {
+    ])("saves history before updating %s through the " + provider + " provider", async (_, selector, text, images) => {
         const editor = await editComposer(provider);
-        try {
-            await act(async () => document.querySelector(selector).click());
-            await sendEdit(editor.complete);
-            expect(editor.error).not.toHaveBeenCalled();
-            expect(editor.creates).not.toHaveBeenCalled();
-            expect(editor.updates).toHaveBeenCalledTimes(1);
-            expect(editor.updates.mock.calls[0][0]).toBeInstanceOf(Map);
-            expect(editor.updates.mock.calls[0][0].size).toBe(3);
-            const saved = await editor.read();
-            expect(saved.text).toBe(text);
-            expect(saved.images ?? []).toEqual(images);
-            expect(saved.edit.old).toEqual({timestamp: 1, uid: "original-editor"});
-            const added = Object.keys(saved.edit).filter(key => key !== "old");
-            expect(added).toHaveLength(1);
-            expect(saved.edit[added[0]]).toEqual({timestamp: expect.any(Number), uid: "author"});
-            expect(editor.editPostData.edit).toEqual({old: {timestamp: 1, uid: "original-editor"}});
-            if (provider === "local") {
-                await vi.waitFor(() => expect(editor.changed).toHaveBeenCalledTimes(1));
-                expect(editor.changed.mock.calls[0][0]).toMatchObject({
-                    previous: {text: "old text", edit: {old: {timestamp: 1}}},
-                    value: {text, edit: saved.edit},
-                });
-                await vi.waitFor(async () => {
-                    const activities = await context.database.read(["activity"]);
-                    expect(Object.values(activities ?? {}).filter(item => item.type === "post.update")).toHaveLength(1);
-                });
-            }
-        } finally {editor.unsubscribe();}
+        await act(async () => document.querySelector(selector).click());
+        await sendEdit(editor.complete);
+        expect(editor.error).not.toHaveBeenCalled();
+        expect(editor.creates).toHaveBeenCalledExactlyOnceWith(
+            ["posts", {post_id: editor.id}, {edit: "edit"}, "edit_id"],
+            {timestamp: context.database.TIMESTAMP, uid: "author"},
+        );
+        expect(editor.creates).toHaveBeenCalledBefore(editor.updates);
+        expect(editor.updates).toHaveBeenCalledTimes(1);
+        const [changes] = editor.updates.mock.calls[0];
+        expect(changes).toBeInstanceOf(Map);
+        expect([...changes.keys()]).toEqual([
+            ["posts", {post_id: editor.id}, "images"],
+            ["posts", {post_id: editor.id}, "text"],
+        ]);
+        const saved = await editor.read();
+        expect(saved.text).toBe(text);
+        expect(saved.images ?? []).toEqual(images);
+        expect(saved.edit.old).toEqual({timestamp: 1, uid: "original-editor"});
+        const added = Object.keys(saved.edit).filter(key => key !== "old");
+        expect(added).toHaveLength(1);
+        expect(saved.edit[added[0]]).toEqual({timestamp: expect.any(Number), uid: "author"});
+        if (provider === "local") {
+            await vi.waitFor(async () => {
+                const activities = await context.database.read(["activity"]);
+                expect(Object.values(activities ?? {}).filter(item => item.type === "post.update")).toHaveLength(1);
+            });
+        }
     });
 
-    it(`leaves the post and history unchanged when the ${provider} edit fails`, async () => {
-        const failure = new Error("Edit rejected");
-        const editor = await editComposer(provider, {failure});
-        try {
+    it.each(["history creation", "content update"])(
+        "reports a failed %s through the " + provider + " provider",
+        async step => {
+            const failure = new Error("Edit rejected");
+            const editor = await editComposer(provider);
+            const createFails = step === "history creation";
+            (createFails ? editor.creates : editor.updates).mockRejectedValueOnce(failure);
             await act(async () => document.querySelector("[data-change-text]").click());
             await sendEdit(editor.error);
             expect(editor.error).toHaveBeenCalledExactlyOnceWith(failure);
             expect(editor.complete).not.toHaveBeenCalled();
-            expect(editor.creates).not.toHaveBeenCalled();
-            expect(await editor.read()).toMatchObject({text: "old text", images: ["old.jpg"],
+            expect(editor.creates).toHaveBeenCalledTimes(1);
+            expect(editor.updates).toHaveBeenCalledTimes(createFails ? 0 : 1);
+            const saved = await editor.read();
+            expect(saved).toMatchObject({text: "old text", images: ["old.jpg"],
                 edit: {old: {timestamp: 1, uid: "original-editor"}}});
-            expect(Object.keys((await editor.read()).edit)).toEqual(["old"]);
-            expect(editor.editPostData.edit).toEqual({old: {timestamp: 1, uid: "original-editor"}});
-            expect(editor.changed).not.toHaveBeenCalled();
+            expect(Object.keys(saved.edit)).toHaveLength(createFails ? 1 : 2);
             expect(document.querySelector('[role="dialog"]')).not.toBeNull();
-        } finally {editor.unsubscribe();}
-    });
+        },
+    );
 }

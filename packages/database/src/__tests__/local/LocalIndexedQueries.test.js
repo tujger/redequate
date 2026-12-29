@@ -22,9 +22,9 @@ it("uses a declared simple index for exact matches and bounds", async () => {
         indexes.push(this.name);
         return getAll.apply(this, args);
     });
-    expect(Object.keys(await database.read(["posts"], {orderBy: "uid", equalTo: "a"}))).toEqual(["p1", "p3"]);
+    expect(Object.keys(await database.read(["posts"], {orderBy: ["uid"], equalTo: "a"}))).toEqual(["p1", "p3"]);
     expect(indexes).toContain("uid");
-    expect(Object.keys(await database.read(["posts"], {orderBy: "to", start: 2, end: 3, order: "desc"}))).toEqual(["p3", "p2"]);
+    expect(Object.keys(await database.read(["posts"], {orderBy: ["to"], start: 2, end: 3, order: "desc"}))).toEqual(["p3", "p2"]);
     expect(indexes).toContain("to");
 });
 
@@ -39,7 +39,7 @@ it("uses a compound index for a scoped range without scanning other scopes", asy
         indexes.push(this.name);
         return getAll.apply(this, args);
     });
-    const rows = await database.read(["chats", {chat_id: "c1"}, "message_id"], {orderBy: "created", start: 2, end: 4});
+    const rows = await database.read(["chats", {chat_id: "c1"}, "message_id"], {orderBy: ["created"], start: 2, end: 4});
     expect(Object.keys(rows)).toEqual(["m2"]);
     expect(indexes).toEqual(["chat_id_created"]);
 });
@@ -47,9 +47,9 @@ it("uses a compound index for a scoped range without scanning other scopes", asy
 it("rejects queries without an index and ambiguous string addresses", async () => {
     const database = await setup();
     await expect(database.read(["posts", {title: "title"}])).rejects.toMatchObject({code: "database/invalid-argument"});
-    await expect(database.read(["posts"], {orderBy: "unknown", equalTo: "a"})).rejects.toMatchObject({code: "database/invalid-argument"});
-    expect(await database.read("posts/p1")).toEqual({post_id: "p1", uid: "a", to: 1});
-    expect(await database.read("posts/p1/uid")).toBe("a");
+    await expect(database.read(["posts"], {orderBy: ["unknown"], equalTo: "a"})).rejects.toMatchObject({code: "database/invalid-argument"});
+    expect(await database.read(["posts", {post_id: "p1"}])).toEqual({post_id: "p1", uid: "a", to: 1});
+    expect(await database.read(["posts", {post_id: "p1"}, {uid: "uid"}])).toBe("a");
 });
 
 it("updates independent properties in a batch and replaces collection rows using their unique field", async () => {
@@ -58,10 +58,10 @@ it("updates independent properties in a batch and replaces collection rows using
         [["posts", {post_id: "p1"}, "uid"], "changed"],
         [["posts", {post_id: "p1"}, "to"], 10]
     ]));
-    expect(await database.read("posts/p1")).toMatchObject({uid: "changed", to: 10});
+    expect(await database.read(["posts", {post_id: "p1"}])).toMatchObject({uid: "changed", to: 10});
     await database.update(["posts"], () => ({p4: {uid: "d"}}));
-    expect(await database.read("posts/p1")).toBeUndefined();
-    expect(await database.read("posts/p4")).toMatchObject({uid: "d"});
+    expect(await database.read(["posts", {post_id: "p1"}])).toBeUndefined();
+    expect(await database.read(["posts", {post_id: "p4"}])).toMatchObject({uid: "d"});
     await database.delete(["posts"]);
     expect(await database.read(["posts"])).toBeUndefined();
 });

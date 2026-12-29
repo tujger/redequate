@@ -5,8 +5,10 @@ import DatabaseCursor from "./DatabaseCursor";
 import createRecord from "./methods/create";
 import updateRecord from "./methods/update";
 import deleteRecord from "./methods/delete";
+import rebuild from "./methods/rebuild";
+import repair from "./methods/repair";
 import type {
-    DatabasePath, DatabaseValue, DatabaseOptions,
+    DatabaseCursorPosition, DatabasePathSegment, DatabaseValue, DatabaseOptions,
     DatabaseErrorHandler,
     DatabaseListenerOptions, DatabaseReadOptions, DatabaseCursorOptions
 } from "./DatabaseTypes";
@@ -14,17 +16,12 @@ import type {
 export {DatabaseCursor};
 export {DatabaseOrder} from "./DatabaseOrder";
 export type {
-    DatabasePathSegment, DatabasePath, DatabaseValue, DatabaseEntry,
+    DatabasePathSegment, DatabaseValue, DatabaseEntry,
     DatabaseErrorHandler, DatabaseQueryValue,
     DatabaseGroupEntry, DatabaseCursorPosition, DatabaseCursorEvent,
     DatabaseOptions, DatabaseListenerOptions, DatabaseReadOptions,
     DatabaseCursorSubscription, DatabaseCursorOptions
 } from "./DatabaseTypes";
-
-type CreateMethodOptions = {
-    key?: string;
-    mapError?: (error: unknown) => unknown;
-};
 
 /**
  * onError may suppress a failure by returning normally; the operation then returns undefined.
@@ -52,20 +49,36 @@ export default class DatabaseBase {
         this._backend = backend;
     }
 
-    protected handleError(error: unknown, options: DatabaseOptions | undefined,
-        reason: string, context: Record<string, unknown>): void {
+    private handleError(
+        error: unknown,
+        options: DatabaseOptions | undefined,
+        reason: string,
+        context: Record<string, unknown>
+    ): void {
         const onError = options?.onError ?? this.onError;
         onError(error, reason, context);
     }
 
-    protected run<T>(operation: () => Promise<T>, options: DatabaseOptions | undefined,
-                     reason: string, context: Record<string, unknown>): Promise<T | undefined>;
+    protected run<T>(
+        operation: () => Promise<T>,
+        options: DatabaseOptions | undefined,
+        reason: string,
+        context: Record<string, unknown>
+    ): Promise<T | undefined>;
 
-    protected run<T>(operation: () => T, options: DatabaseOptions | undefined,
-                     reason: string, context: Record<string, unknown>): T | undefined;
+    protected run<T>(
+        operation: () => T,
+        options: DatabaseOptions | undefined,
+        reason: string,
+        context: Record<string, unknown>
+    ): T | undefined;
 
-    protected run<T>(operation: () => T | Promise<T>, options: DatabaseOptions | undefined,
-        reason: string, context: Record<string, unknown>): T | Promise<T | undefined> | undefined {
+    protected run<T>(
+        operation: () => T | Promise<T>,
+        options: DatabaseOptions | undefined,
+        reason: string,
+        context: Record<string, unknown>
+    ): T | Promise<T | undefined> | undefined {
         let result;
         try {
             result = operation();
@@ -82,8 +95,13 @@ export default class DatabaseBase {
         return result as T;
     }
 
-    addEventListener(path: DatabasePath, options: DatabaseListenerOptions = {},
-        subscribe: (callbacks: DatabaseListenerOptions) => {remove(): void} = () => notImplemented("addEventListener")): {remove(): void} | undefined {
+    addEventListener(
+        path: DatabasePathSegment[],
+        options: DatabaseListenerOptions = {},
+        subscribe: (callbacks: DatabaseListenerOptions) => {
+            remove(): void
+        } = () => notImplemented("addEventListener")
+    ): { remove(): void } | undefined {
         let callbackFailure: { error: unknown } | undefined;
         const report: DatabaseErrorHandler = (error, reason, context) => {
             try {
@@ -107,7 +125,7 @@ export default class DatabaseBase {
         };
         return this.run(() => {
             const {onChange, onChildAdd, onChildChange, onChildRemove, orderBy} = options;
-            const wrap = <T>(name: string, callback: ((value: T) => void) | undefined, argument: string) => {
+            const wrap = <T,>(name: string, callback: ((value: T) => void) | undefined, argument: string) => {
                 if (!(callback instanceof Function)) {
                     return callback;
                 }
@@ -130,19 +148,19 @@ export default class DatabaseBase {
     }
 
     /** Atomically creates an absent record and returns its permanent key. The synchronous callback receives generated IDs in path order, or the final key when all IDs are supplied. */
-    async create(path: DatabasePath, valueOrCallback: DatabaseValue | ((...keys: string[]) => DatabaseValue), implementation?: CreateMethodOptions): Promise<string | undefined> {
-        return createRecord(this._backend, path, valueOrCallback, implementation);
+    async create(path: DatabasePathSegment[], valueOrCallback: DatabaseValue | ((...keys: string[]) => DatabaseValue)): Promise<string | undefined> {
+        return createRecord(this._backend, path, valueOrCallback);
     }
 
     /**
      * Reads a non-empty path. The final string of an array names the collection
      * identity field (omitted from the Firebase address). Use named segments for
-     * concrete records/fields, e.g. {email: "email"}; string paths stay literal.
+     * concrete records/fields, e.g. {email: "email"}.
      * Query options apply to children of the resolved address.
      */
-    read(path: DatabasePath, options: DatabaseReadOptions & {shallow: true}): Promise<string[] | undefined>;
-    read(path: DatabasePath, options?: DatabaseReadOptions): Promise<DatabaseValue | undefined>;
-    async read(path: DatabasePath, options: DatabaseReadOptions = {}): Promise<DatabaseValue | undefined> {
+    read(path: DatabasePathSegment[], options: DatabaseReadOptions & { shallow: true }): Promise<string[] | undefined>;
+    read(path: DatabasePathSegment[], options?: DatabaseReadOptions): Promise<DatabaseValue | undefined>;
+    async read(path: DatabasePathSegment[], options: DatabaseReadOptions = {}): Promise<DatabaseValue | undefined> {
         return notImplemented("read")
     }
 
@@ -152,32 +170,34 @@ export default class DatabaseBase {
      * returns the resulting value, deletes on null, and leaves storage unchanged on undefined.
      * The callback receives a copy; mutations without a returned value are discarded.
      */
-    update(path: DatabasePath, callback: (value: DatabaseValue) => DatabaseValue | void, options?: DatabaseOptions): Promise<DatabaseValue | undefined>;
-    update(path: DatabasePath, changes: Record<string, DatabaseValue>, options?: DatabaseOptions): Promise<void>;
-    update(updates: Map<DatabasePath, DatabaseValue> | Record<string, DatabaseValue>, options?: DatabaseOptions): Promise<void>;
-    async update(path: DatabasePath | Map<DatabasePath, DatabaseValue> | Record<string, DatabaseValue>, changes?: Record<string, DatabaseValue> | ((value: DatabaseValue) => DatabaseValue | void) | DatabaseOptions, options: DatabaseOptions = {}): Promise<DatabaseValue | void> {
+    update(path: DatabasePathSegment[], callback: (value: DatabaseValue) => DatabaseValue | void, options?: DatabaseOptions): Promise<DatabaseValue | undefined>;
+    update(path: DatabasePathSegment[], changes: Record<string, DatabaseValue>, options?: DatabaseOptions): Promise<void>;
+    update(updates: Map<DatabasePathSegment[], DatabaseValue>, options?: DatabaseOptions): Promise<void>;
+    async update(path: DatabasePathSegment[] | Map<DatabasePathSegment[], DatabaseValue>, changes?: Record<string, DatabaseValue> | ((value: DatabaseValue) => DatabaseValue | void) | DatabaseOptions, options: DatabaseOptions = {}): Promise<DatabaseValue | void> {
         return updateRecord(this._backend, path, changes);
     }
 
     /** Absent records also succeed. */
-    async delete(path: DatabasePath, options: DatabaseOptions = {}): Promise<void> {
+    async delete(path: DatabasePathSegment[], options: DatabaseOptions = {}): Promise<void> {
         return deleteRecord(this._backend, path);
+    }
+
+    async rebuild(path: DatabasePathSegment[], checkpoint?: DatabaseCursorPosition | null): Promise<unknown> {
+        return rebuild(this._backend, path, checkpoint);
+    }
+
+    async repair(path: DatabasePathSegment[]): Promise<unknown> {
+        return repair(this._backend, path);
     }
 
     /**
      * Array cursor paths capture bare string segments after the collection. Named
-     * segments fix values; literal string paths retain immediate-child traversal.
+     * segments fix values.
      * The final capture is key; preceding captures are entry.params. Intermediate
-     * captures support next/handle, not subscribe. Arrays starting with a string are paths;
-     * source lists compose fresh cursors round-robin, skipping null/undefined.
-     * Compositions deduplicate by source path + key (or cursor ID + key without a path)
-     * and run each source's handle once, before buffering.
+     * captures support next/handle, not subscribe.
      */
-    cursor(path: DatabasePath | ((DatabaseCursorOptions & {path: DatabasePath}) | DatabaseCursor | null | undefined)[], options: DatabaseCursorOptions = {}): DatabaseCursor | undefined {
-        return new DatabaseCursor(options, typeof path === "string" || (path instanceof Array &&
-            (path.length === 0 || typeof path[0] === "string"))
-            ? path as DatabasePath
-            : undefined);
+    cursor(path: DatabasePathSegment[], options: DatabaseCursorOptions = {}): DatabaseCursor {
+        return new DatabaseCursor(path, options, {backend: this._backend, database: this});
     }
 
     get TIMESTAMP(): DatabaseValue | undefined {

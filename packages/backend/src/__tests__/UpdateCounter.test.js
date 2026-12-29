@@ -19,7 +19,7 @@ const setup = async (provider, initial = null) => {
         const backend = new LocalBackend({storageId});
         const database = createService(LocalDatabase, {storageId, backend});
         await database.read(["_counters"]);
-        if (initial !== null) await backend.request("database.update", "", new Map([[path, initial]]));
+        if (initial !== null) await backend.request("database.update", [], new Map([[path, initial]]));
         return {backend, database, read: () => backend.request("database.read", ["_counters", {id: "p1"}, {like: "like"}])};
     }
     let value = initial;

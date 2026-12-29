@@ -42,7 +42,7 @@ export function databaseContract(makeProvider) {
         expect(await provider.db.create([provider.path, {id: "manual"}], {label: "manual"})).toBe("manual");
         expect(await provider.db.read((provider.createdRecord ?? provider.record)("manual"))).toEqual({label: "manual"});
         expect(await keys()).toEqual([firstKey, secondKey, "manual"]);
-        expect(await keys({orderBy: "timestamp"})).toEqual([secondKey]);
+        expect(await keys({orderBy: ["timestamp"]})).toEqual([secondKey]);
     });
 
     it("uses firebase-key's supported timestamp bounds without asserting a reversible random key", () => {
@@ -70,9 +70,9 @@ export function databaseContract(makeProvider) {
             alsoTwo: {score: 2},
             text: {score: "2"}
         })) await provider.put(key, value);
-        expect(await keys({orderBy: "score"})).toEqual(["no", "yes", "alsoTwo", "two", "text"]);
-        expect(await keys({orderBy: "score", order: "desc"})).toEqual(["text", "two", "alsoTwo", "yes", "no"]);
-        expect(await keys({orderBy: "score", start: 2, end: 2})).toEqual(["alsoTwo", "two"]);
+        expect(await keys({orderBy: ["score"]})).toEqual(["no", "yes", "alsoTwo", "two", "text"]);
+        expect(await keys({orderBy: ["score"], order: "desc"})).toEqual(["text", "two", "alsoTwo", "yes", "no"]);
+        expect(await keys({orderBy: ["score"], start: 2, end: 2})).toEqual(["alsoTwo", "two"]);
     });
 
     it("excludes absent and null ordered fields on an indexed Local field", async () => {
@@ -80,12 +80,12 @@ export function databaseContract(makeProvider) {
         await provider.put("nullish", {created: null});
         await provider.put("zero", {created: 0});
         await provider.put("one", {created: 1});
-        expect(await keys({orderBy: "created"}, 1)).toEqual(["zero", "one"]);
+        expect(await keys({orderBy: ["created"]}, 1)).toEqual(["zero", "one"]);
     });
 
     it("continues after a deleted page boundary without duplicating equal values", async () => {
         for (const key of ["a", "b", "c", "d", "e"]) await provider.put(key, {score: 1});
-        const cursor = provider.db.cursor(provider.path, {orderBy: "score", equalTo: 1});
+        const cursor = provider.db.cursor(provider.path, {orderBy: ["score"], equalTo: 1});
         expect((await cursor.next(2)).map(entry => entry.key)).toEqual(["a", "b"]);
         await provider.remove("b");
         expect((await cursor.next(2)).map(entry => entry.key)).toEqual(["c", "d"]);
@@ -128,14 +128,14 @@ export function databaseContract(makeProvider) {
             await provider.put(key, {label: key, nested: sort === undefined ? {} : {sort}});
         }
         const expected = ["false", "true", "number", "string", "2", "02", "10", "array", "obj"];
-        expect(await keys({orderBy: "nested/sort", order}, 1)).toEqual(order === "asc" ? expected : expected.reverse());
+        expect(await keys({orderBy: ["nested", "sort"], order}, 1)).toEqual(order === "asc" ? expected : expected.reverse());
     });
 
     it.each(["asc", "desc"])("orders child values and scalar equality in %s order", async order => {
         for (const [key, value] of [["false", false], ["true", true], ["number", 2],
             ["string", "2"], ["array", [1]], ["obj", {z: 1}]]) await provider.put(key, value);
         const expected = ["false", "true", "number", "string", "array", "obj"];
-        expect(await keys({orderBy: "", order}, 1)).toEqual(order === "asc" ? expected : expected.reverse());
+        expect(await keys({orderBy: [], order}, 1)).toEqual(order === "asc" ? expected : expected.reverse());
         expect(await keys({equalTo: false, order})).toEqual(["false"]);
     });
 
@@ -143,18 +143,18 @@ export function databaseContract(makeProvider) {
         for (const [key, value] of [["a", {created: null}], ["b", {created: false}],
             ["c", {created: true}], ["d", {created: 2}], ["e", {created: "Al"}],
             ["f", {created: "Alice"}], ["g", {created: "Bob"}]]) await provider.put(key, {label: key, ...value});
-        expect(await keys({orderBy: "created", start: null, end: false}, 1)).toEqual(["b"]);
-        expect(await keys({orderBy: "created", equalTo: null}, 1)).toEqual([]);
-        expect(await keys({orderBy: "created", equalTo: false}, 1)).toEqual(["b"]);
-        expect(await keys({orderBy: "created", start: "Al"}, 1)).toEqual(["e", "f"]);
-        expect(await keys({orderBy: "created", start: "Al", end: "Al"}, 1)).toEqual(["e"]);
-        expect(await provider.db.read(provider.path, {orderBy: "created", equalTo: null}))
+        expect(await keys({orderBy: ["created"], start: null, end: false}, 1)).toEqual(["b"]);
+        expect(await keys({orderBy: ["created"], equalTo: null}, 1)).toEqual([]);
+        expect(await keys({orderBy: ["created"], equalTo: false}, 1)).toEqual(["b"]);
+        expect(await keys({orderBy: ["created"], start: "Al"}, 1)).toEqual(["e", "f"]);
+        expect(await keys({orderBy: ["created"], start: "Al", end: "Al"}, 1)).toEqual(["e"]);
+        expect(await provider.db.read(provider.path, {orderBy: ["created"], equalTo: null}))
             .toEqual({a: expect.objectContaining({label: "a"})});
     });
 
     it.each(["asc", "desc"])("continues across moved sort values in %s order", async order => {
         for (const [key, created] of [["a", 1], ["b", 2], ["c", 3], ["d", 4]]) await provider.put(key, {created});
-        const cursor = provider.db.cursor(provider.path, {orderBy: "created", order});
+        const cursor = provider.db.cursor(provider.path, {orderBy: ["created"], order});
         const first = await cursor.next(1);
         const visited = order === "asc" ? "a" : "d";
         const missed = order === "asc" ? "c" : "b";
@@ -173,13 +173,13 @@ export function databaseContract(makeProvider) {
         for (const size of [0, -1, 1.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) await expect(cursor.next(size)).rejects.toBeDefined();
         expect(await cursor.next(1)).toEqual([]);
         expect(cursor.position).toEqual({index: -1, key: undefined, finished: true});
-        for (const options of [{order: "invalid"}, {start: 2}, {start: null}, {start: false}, {orderBy: "created", start: {}},
+        for (const options of [{order: "invalid"}, {start: 2}, {start: null}, {start: false}, {orderBy: ["created"], start: {}},
             {equalTo: false, start: "a"}]) expect(() => provider.db.cursor(provider.path, options)).toThrow();
     });
 
     it("writes ordered-field removals and reports subscription membership and counters", async () => {
         await provider.put("a", {created: 1, label: "a"});
-        const cursor = provider.db.cursor(provider.path, {orderBy: "created", start: 1, end: 2});
+        const cursor = provider.db.cursor(provider.path, {orderBy: ["created"], start: 1, end: 2});
         await cursor.next(10);
         const events = [];
         const subscriptions = [cursor.subscribe(event => events.push({...event, count: cursor.count}))];
@@ -213,7 +213,7 @@ export function databaseContract(makeProvider) {
         const handled = [];
         let active = false;
         const cursor = provider.db.cursor(provider.path, {
-            orderBy: "created",
+            orderBy: ["created"],
             handle: async ({key, value}) => {
                 expect(active).toBe(false);
                 active = true;
@@ -234,7 +234,7 @@ export function databaseContract(makeProvider) {
     it.each(["asc", "desc"])("revisits moved entries in the atomic provider cursor in %s order", async order => {
         for (const [key, created] of [["a", 1], ["b", 2], ["c", 3]]) await provider.put(key, {created});
         const handled = [];
-        const cursor = provider.rawCursor({orderBy: "created", order, handle: ({key}) => { handled.push(key); }});
+        const cursor = provider.rawCursor({orderBy: ["created"], order, handle: ({key}) => { handled.push(key); }});
         const moved = order === "asc" ? "a" : "c";
         expect((await cursor.next(1))[0].key).toBe(moved);
         await provider.put(moved, {created: order === "asc" ? 10 : -10});
@@ -319,7 +319,7 @@ export function databaseContract(makeProvider) {
 
     it("keeps cursor subscriptions independent and detaches each one idempotently", async () => {
         await provider.put("a", {created: 1});
-        const cursor = provider.db.cursor(provider.path, {orderBy: "created"});
+        const cursor = provider.db.cursor(provider.path, {orderBy: ["created"]});
         const firstEvents = []; const secondEvents = [];
         const first = cursor.subscribe(event => firstEvents.push(event));
         const second = cursor.subscribe(event => secondEvents.push(event));
@@ -360,7 +360,7 @@ export function databaseContract(makeProvider) {
         const second = await provider.db.create([provider.path, "user_id"], {name: "Bob", visit: 2});
         expect(await provider.db.read([provider.path, "user_id"]))
             .toEqual({[first]: {name: "Alice", visit: 1}, [second]: {name: "Bob", visit: 2}});
-        expect(await provider.db.read([provider.path, "user_id"], {orderBy: "visit", equalTo: 2}))
+        expect(await provider.db.read([provider.path, "user_id"], {orderBy: ["visit"], equalTo: 2}))
             .toEqual({[second]: {name: "Bob", visit: 2}});
         expect(await provider.db.read([provider.path, {user_id: first}])).toEqual({name: "Alice", visit: 1});
         expect(await provider.db.read([provider.path, {user_id: first}, {name: "name"}])).toBe("Alice");
@@ -390,7 +390,7 @@ export function databaseContract(makeProvider) {
     it("filters extras by id_uid at the collection rather than a literal key-field child", async () => {
         const matching = await provider.db.create(["extra", "extra_id"], {id_uid: "post_user", type: "like"});
         await provider.db.create(["extra", "extra_id"], {id_uid: "other_user", type: "like"});
-        expect(await provider.db.read(["extra", "extra_id"], {orderBy: "id_uid", equalTo: "post_user"}))
+        expect(await provider.db.read(["extra", "extra_id"], {orderBy: ["id_uid"], equalTo: "post_user"}))
             .toEqual({[matching]: {id_uid: "post_user", type: "like"}});
         expect(await provider.db.read(["extra", {extra_id: "extra_id"}])).toBeUndefined();
     });

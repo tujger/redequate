@@ -9,6 +9,8 @@ import create from "./database/admin/create";
 import cursor from "./database/admin/cursor";
 import deleteRecord from "./database/admin/delete";
 import read from "./database/admin/read";
+import rebuild from "./database/admin/rebuild";
+import repair from "./database/admin/repair";
 import update from "./database/admin/update";
 import sendEmail from "./email/send";
 import FirebaseStorageServer from "./FirebaseStorageServer";
@@ -19,6 +21,8 @@ const requests = {
     "database.cursor": cursor,
     "database.delete": deleteRecord,
     "database.read": read,
+    "database.rebuild": rebuild,
+    "database.repair": repair,
     "database.update": update,
     "email.send": sendEmail,
     "notification.send": sendNotification,

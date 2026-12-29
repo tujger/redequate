@@ -2,7 +2,7 @@ import createService from "../../../../../src/__tests__/createService";
 import {vi} from "vitest";
 import DatabaseBase from "../../common/DatabaseBase";
 import DatabaseCursor from "../../common/DatabaseCursor";
-import resolvePath from "../../common/resolvePath";
+import resolvePath from "../../common/helpers/resolvePath";
 import FirebaseDatabase from "../../firebase";
 import {createFirebase} from "../fixtures/firebase";
 import {createBackend} from "../fixtures/backend";
@@ -20,10 +20,10 @@ beforeEach(() => {
 it("resolves named segment values and normalizes slashes", () => {
     expect(resolvePath(path)).toBe("users_public/u123/email");
     expect(resolvePath(["/users_public/", {user_id: "/u123/"}, "email/"])).toBe("users_public/u123/email");
-    expect(resolvePath("/users_public//u123/")).toBe("users_public/u123");
+    expect(() => resolvePath("/users_public//u123/")).toThrow();
     expect(resolvePath(["users_public", {user_id: "u123"}, {field: "email"}])).toBe("users_public/u123/email");
     expect(resolvePath([])).toBe("");
-    expect(resolvePath("")).toBe("");
+    expect(() => resolvePath("")).toThrow();
     expect(() => resolvePath(["users_public", {user_id: ""}, "email"])).toThrow();
     expect(resolvePath(["users_public", {user_id: "u/a"}, "email"])).toBe("users_public/u/a/email");
     expect(resolvePath(["users_public", "u/a", "email"])).toBe("users_public/u/a/email");
@@ -53,11 +53,11 @@ it("uses named segments in reads, writes, updates, deletes and creation", async 
     await database.update(["users_public", {user_id: "u123"}], {email: "c@example.com"});
     await database.delete(path);
     expect(backend.request.mock.calls).toEqual([
-        ["database.update", "users_public/u123/email", null, {mode: "read"}],
-        ["database.update", "users_public/u123/email", "b@example.com", {mode: "replace", etag: "initial"}],
-        ["database.update", "users_public/u123", null, {mode: "read"}],
-        ["database.update", "users_public/u123", {email: "c@example.com"}, {mode: "replace", etag: "initial"}],
-        ["database.delete", "users_public/u123/email"]
+        ["database.update", ["users_public", {user_id: "u123"}, "email"], null, {mode: "read"}],
+        ["database.update", ["users_public", {user_id: "u123"}, "email"], "b@example.com", {mode: "replace", etag: "initial"}],
+        ["database.update", ["users_public", {user_id: "u123"}], null, {mode: "read"}],
+        ["database.update", ["users_public", {user_id: "u123"}], {email: "c@example.com"}, {mode: "replace", etag: "initial"}],
+        ["database.delete", ["users_public", {user_id: "u123"}, "email"]]
     ]);
     const createPath = ["users_public", {user_id: "u123"}, {posts: "posts"}, "id"];
     expect(await database.create(createPath, {text: "Post"})).toBe("backend-key");
@@ -65,19 +65,18 @@ it("uses named segments in reads, writes, updates, deletes and creation", async 
 });
 
 it("resolves named paths in batch updates", async () => {
-    await database.update(new Map([[path, "a@example.com"], ["other", 1]]));
-    expect(backend.request).toHaveBeenCalledExactlyOnceWith("database.update", "", {"users_public/u123/email": "a@example.com", other: 1});
+    const updates = new Map([[path, "a@example.com"], [["other"], 1]]);
+    await database.update(updates);
+    expect(backend.request).toHaveBeenCalledExactlyOnceWith("database.update", [], updates);
 });
 
 it("keeps nested field names and values through Map serialization", async () => {
-    await database.update(new Map([
+    const updates = new Map([
         [["users_private", {user_id: "u123"}, {device_id: "phone"}, "locale"], "en"],
         [["users_public", {user_id: "u123"}, "name"], null]
-    ]));
-    expect(backend.request).toHaveBeenCalledExactlyOnceWith("database.update", "", {
-        "users_private/u123/phone/locale": "en",
-        "users_public/u123/name": null
-    });
+    ]);
+    await database.update(updates);
+    expect(backend.request).toHaveBeenCalledExactlyOnceWith("database.update", [], updates);
 });
 
 it("attaches and removes listeners at the resolved path", () => {
@@ -92,17 +91,16 @@ it("attaches and removes listeners at the resolved path", () => {
 
 it("distinguishes paths with named segments from cursor compositions", async () => {
     expect(new DatabaseBase().cursor(path).path).toEqual(path);
-    expect(new DatabaseBase().cursor([{path}]).path).toBeUndefined();
     const dynamicPath = ["mutual", {friendship: "m123"}];
-    expect(database.cursor(dynamicPath).path).toBe("mutual/m123");
-    expect(database.cursor([]).path).toBe("");
+    expect(database.cursor(dynamicPath).path).toEqual(dynamicPath);
+    expect(database.cursor([]).path).toEqual([]);
     fixture.sdk.once.mockResolvedValue(fixture.snapshot({a: 1}));
     const cursor = database.cursor(["users_public", {user_id: "u123"}, {email: "email"}]);
-    expect(cursor.path).toBe("users_public/u123/email");
+    expect(cursor.path).toEqual(["users_public", {user_id: "u123"}, {email: "email"}]);
     expect(await cursor.next()).toEqual([{key: "a", value: 1}]);
     expect(fixture.sdk.once.mock.calls[0][0].path).toBe("users_public/u123/email");
-    expect(database.cursor(path).path).toBe("users_public/u123");
-    const composed = database.cursor([{path: ["users_public", {user_id: "u123"}, {email: "email"}]}, {path: "users_public/u123/email"}]);
+    expect(database.cursor(path).path).toEqual(path.slice(0, -1));
+    const composed = database.cursor([{path: ["users_public", {user_id: "u123"}, {email: "email"}]}, {path: ["users_public", {user_id: "u123"}, {field: "email"}]}]);
     expect(await composed.next(10)).toEqual([{key: "a", value: 1}]);
     expect(composed.path).toBeUndefined();
 });
@@ -111,7 +109,7 @@ it("rejects empty read paths while retaining root cursors", async () => {
     fixture.sdk.once.mockResolvedValue(fixture.snapshot({a: 1}));
     await expect(database.read([])).rejects.toMatchObject({code: "database/invalid-argument"});
     const cursor = database.cursor([]);
-    expect(cursor.path).toBe("");
+    expect(cursor.path).toEqual([]);
     expect(await cursor.next()).toEqual([{key: "a", value: 1}]);
     expect(fixture.sdk.once.mock.calls.map(([ref]) => ref.path)).toEqual([""]);
 });
@@ -150,10 +148,10 @@ it("reports invalid paths through the configured operation error handler", async
 });
 
 it("preserves orderBy segments and resolves them only in Firebase", async () => {
-    expect(new DatabaseCursor({orderBy: ["profile", "name"]}, path).orderBy).toEqual(["profile", "name"]);
+    expect(new DatabaseCursor(path, {orderBy: ["profile", "name"]}).orderBy).toEqual(["profile", "name"]);
     const orderBy = ["profile", {field: "name"}];
-    expect(new DatabaseCursor({orderBy}, path).orderBy).toEqual(orderBy);
-    expect(new DatabaseCursor({orderBy: "profile/name"}, path).orderBy).toBe("profile/name");
+    expect(new DatabaseCursor(path, {orderBy}).orderBy).toEqual(orderBy);
+    expect(() => new DatabaseCursor(path, {orderBy: "profile/name"})).toThrow();
     const cursor = database.cursor(path, {orderBy, start: "Al"});
     await cursor.next();
     expect(fixture.sdk.once.mock.calls[0][0].query).toMatchObject({
@@ -168,17 +166,17 @@ it("preserves orderBy segments and resolves them only in Firebase", async () => 
 
 it.each([[""], ["profile", {}], ["profile", {field: 1}], ["profile", {field: "name", extra: "x"}]])(
     "rejects invalid orderBy segments %j", (...parts) => {
-        expect(() => new DatabaseCursor({orderBy: parts}, path)).toThrow();
+        expect(() => new DatabaseCursor(path, {orderBy: parts})).toThrow();
     }
 );
 
-it.each([{orderBy: ""}, {orderBy: []}])("orders root values in Firebase: %j", async ({orderBy}) => {
+it.each([{orderBy: []}, {orderBy: []}])("orders root values in Firebase: %j", async ({orderBy}) => {
     fixture.sdk.once.mockResolvedValue(fixture.snapshot({b: 1, a: 3}));
-    await database.cursor("records", {orderBy, start: 1, end: 3}).next(10);
+    await database.cursor(["records"], {orderBy, start: 1, end: 3}).next(10);
     expect(fixture.sdk.once.mock.calls[0][0].query).toMatchObject({orderByValue: [], startAt: [1], endAt: [3]});
-    await database.read("records", {orderBy, equalTo: 3});
+    await database.read(["records"], {orderBy, equalTo: 3});
     expect(fixture.sdk.once.mock.calls[1][0].query).toEqual({orderByValue: [], equalTo: [3]});
-    const listener = database.addEventListener("records", {orderBy, onChildAdd: vi.fn()});
+    const listener = database.addEventListener(["records"], {orderBy, onChildAdd: vi.fn()});
     expect(fixture.sdk.listeners.find(item => item.type === "child_added").ref.query).toEqual({orderByKey: []});
     listener.remove();
 });

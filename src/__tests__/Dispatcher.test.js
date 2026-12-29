@@ -1,6 +1,6 @@
 import React, {act} from "react";
 import {vi} from "vitest";
-import Dispatcher from "../Dispatcher";
+import Dispatcher from "../controllers/Dispatcher";
 import UserData, {watchUserChanged} from "../controllers/UserData";
 import {cacheDatas, useMetaInfo} from "../controllers/General";
 import GlobalStore from "../controllers/AppContext/GlobalStore";

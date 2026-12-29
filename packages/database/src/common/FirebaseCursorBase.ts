@@ -2,16 +2,17 @@ import {fail, notImplemented} from "../../../common";
 import {key} from "firebase-key";
 import DatabaseCursor from "./DatabaseCursor";
 import type BackendBase from "../../../backend/src/common/BackendBase";
+import type DatabaseBase from "./DatabaseBase";
 import type {
-    DatabasePath, DatabaseEntry, DatabaseGroupEntry, DatabaseValue,
+    DatabasePathSegment, DatabaseEntry, DatabaseGroupEntry, DatabaseValue, DatabaseCursorPosition,
     DatabaseCursorOptions, DatabaseCursorEvent, DatabaseCursorSubscription
 } from "./DatabaseTypes";
 import {DatabaseOrder} from "./DatabaseOrder";
-import compareValues from "./compareValues";
-import compareKeys from "./compareKeys";
-import {hasIntermediateWildcard, validateCursorPattern, expandCursorBranches, compareCursorPaths} from "./cursorPath";
+import compareValues from "./helpers/compareValues";
+import compareKeys from "./helpers/compareKeys";
+import {hasIntermediateWildcard, validateCursorPattern, expandCursorBranches, compareCursorPaths} from "./helpers/cursorPath";
 import update from "./methods/update";
-import parsePath from "../firebase/parsePath";
+import parsePath from "../firebase/helpers/parsePath";
 
 // Queries are opaque SDK handles; both SDKs expose the snapshot operations below.
 type CursorQuery = object;
@@ -38,9 +39,8 @@ interface CursorQueryState {
     endKey?: string;
 }
 interface CursorState extends CursorQueryState {
-    backend?: BackendBase;
     path: string;
-    parentPath: DatabasePath;
+    parentPath: DatabasePathSegment[];
     keyField?: string;
     params?: Record<string, string>;
     scanKey?: string;
@@ -76,43 +76,79 @@ type CursorPageResult = CursorPage & {children: CursorChildSnapshot[]};
 
 /** Shared RTDB cursor engine; subclasses supply SDK operations only. */
 export default class FirebaseCursorBase extends DatabaseCursor {
-    readonly #inputPath: DatabasePath;
-    readonly #backend?: BackendBase;
     #states?: CursorState[];
     #initializing?: Promise<void>;
     #header: (DatabaseEntry | DatabaseGroupEntry)[] = [];
     protected readonly _wildcard: boolean;
 
-    constructor(path: DatabasePath, options: DatabaseCursorOptions = {}, backend?: BackendBase) {
+    constructor(path: DatabasePathSegment[], options: DatabaseCursorOptions = {},
+        {backend, database}: {backend?: BackendBase; database?: DatabaseBase} = {}) {
         const wildcard = hasIntermediateWildcard(path);
-        super(options, wildcard ? path : parsePath(path, "collection").address);
+        super(path, options, {backend, database});
         validateCursorPattern(path);
         this._wildcard = wildcard;
-        this.#inputPath = path;
-        this.#backend = backend;
+    }
+
+    override get path(): DatabasePathSegment[] | undefined {
+        const path = super.path;
+        if (path === undefined || this._wildcard) return path;
+        return parsePath(path, "collection").effectivePath;
+    }
+
+    override async all(size?: number, checkpoint?: DatabaseCursorPosition | null): Promise<number> {
+        return super._all(size, checkpoint, {
+            recordPath: this._recordPath.bind(this)
+        });
+    }
+
+    async next(n = 1, handle: DatabaseCursorOptions["handle"] | null = this.handle): Promise<(DatabaseEntry | DatabaseGroupEntry)[]> {
+        this.#header.push(...await super.next(n, handle));
+        if (this.position.finished) return [];
+        if (!this.#states) {
+            this.#initializing ??= this.#initialize().catch(error => { this.#initializing = undefined; throw error; });
+            await this.#initializing;
+        }
+        let entries: DatabaseEntry[];
+        if (this._wildcard) entries = await this.#readWildcard(n, handle);
+        else entries = (await this.readEntries({state: this.#states[0], handle, n, entries: []})).entries;
+        const result = [...this.#header.splice(0), ...entries];
+        this._advancePosition(result, this.#states.every(state => state.exhausted && state.offset === state.buffer.length));
+        this._count += result.length;
+        if (this.position.finished) for (const state of this.#states) { state.buffer = []; state.offset = 0; }
+        return result;
+    }
+
+    subscribe(listener: (event: DatabaseCursorEvent) => void): DatabaseCursorSubscription | undefined {
+        super.subscribe(listener);
+        if (this._wildcard) fail("database/invalid-argument", "Subscriptions to intermediate cursor wildcards are not supported.");
+        return undefined;
     }
 
     protected _reference(_address: string): CursorQuery { return notImplemented("cursor reference"); }
     protected _query(_reference: CursorQuery, _method: QueryMethod, ..._args: DatabaseValue[]): CursorQuery { return notImplemented("cursor query"); }
     protected _readSnapshot(_reference: CursorQuery): Promise<CursorSnapshot> { return notImplemented("cursor read"); }
+    protected _recordPath(branch: DatabasePathSegment[], key: string): DatabasePathSegment[] {
+        const {effectivePath, keyField} = parsePath(branch, "collection");
+        return [...effectivePath, keyField ? {[keyField]: key} : key];
+    }
 
-    #createState(path: DatabasePath, params?: Record<string, string>): CursorState {
+    #createState(path: DatabasePathSegment[], params?: Record<string, string>): CursorState {
         const parsed = parsePath(path, "collection");
         return {...this.createCursorQuery(parsed.effectivePath, this),
-            backend: this.#backend, path: parsed.address,
+            path: parsed.address,
             parentPath: parsed.effectivePath, keyField: parsed.keyField, params,
             scanKey: undefined, scanValue: undefined, buffer: [], offset: 0, exhausted: false};
     }
 
     protected _queryState(): CursorState {
         if (this._wildcard) fail("database/invalid-argument", "Subscriptions to intermediate cursor wildcards are not supported.");
-        this.#states ??= [this.#createState(this.#inputPath)];
+        this.#states ??= [this.#createState(super.path!)];
         return this.#states[0];
     }
 
     async #initialize(): Promise<void> {
         if (!this._wildcard) { this._queryState(); return; }
-        const branches = await expandCursorBranches(this.#inputPath, async path => {
+        const branches = await expandCursorBranches(this.path, async path => {
             const snapshot = await this._readSnapshot(this._reference(parsePath(path).address));
             const keys: string[] = [];
             snapshot.forEach(child => { keys.push(child.key); });
@@ -155,30 +191,6 @@ export default class FirebaseCursorBase extends DatabaseCursor {
         return entries;
     }
 
-    async next(n = 1, handle: DatabaseCursorOptions["handle"] | null = this.handle): Promise<(DatabaseEntry | DatabaseGroupEntry)[]> {
-        this.#header.push(...await super.next(n, handle));
-        if (this.position.finished) return [];
-        if (!this.#states) {
-            this.#initializing ??= this.#initialize().catch(error => { this.#initializing = undefined; throw error; });
-            await this.#initializing;
-        }
-        const entries = this._wildcard ? await this.#readWildcard(n, handle)
-            : (await this.readEntries({state: this.#states[0], handle, n, entries: []})).entries;
-        const result = [...this.#header.splice(0), ...entries];
-        this._position = Object.freeze({index: this.position.index + result.length,
-            key: result.at(-1)?.key ?? this.position.key,
-            finished: this.#states.every(state => state.exhausted && state.offset === state.buffer.length)});
-        this._count += result.length;
-        if (this.position.finished) for (const state of this.#states) { state.buffer = []; state.offset = 0; }
-        return result;
-    }
-
-    subscribe(listener: (event: DatabaseCursorEvent) => void): DatabaseCursorSubscription | undefined {
-        super.subscribe(listener);
-        if (this._wildcard) fail("database/invalid-argument", "Subscriptions to intermediate cursor wildcards are not supported.");
-        return undefined;
-    }
-
     private async readEntries(props: CursorRead): Promise<CursorRead> {
         const {state, n, entries} = props;
         while (entries.length < n) {
@@ -207,15 +219,22 @@ export default class FirebaseCursorBase extends DatabaseCursor {
         const child = state.buffer[state.offset];
         const byKey = orderBy === undefined && !byValue;
         // Capture the ordered value before handle can replace or delete it.
-        const sortValue = byKey ? child.key : byValue ? child.val() : child.child(orderBy).val();
-        const inRange = (startKey === undefined || child.key >= startKey) &&
-            (endKey === undefined || child.key <= endKey);
+        let sortValue: DatabaseValue;
+        if (byKey) sortValue = child.key;
+        else if (byValue) sortValue = child.val();
+        else sortValue = child.child(orderBy).val();
+        let inRange = true;
+        if (startKey !== undefined && child.key < startKey) inRange = false;
+        if (inRange && endKey !== undefined && child.key > endKey) inRange = false;
+        let entry: DatabaseEntry | undefined;
+        if (inRange && this.hasOrderedField(child, orderBy)) {
+            entry = {key: child.key, value: child.val(), ...(state.params ? {params: {...state.params}} : {})};
+        }
         return {
             ...props,
             child,
             sortValue,
-            entry: inRange && this.hasOrderedField(child, orderBy)
-                ? {key: child.key, value: child.val(), ...(state.params ? {params: {...state.params}} : {})} : undefined,
+            entry,
             replacement: undefined
         };
     }
@@ -299,10 +318,8 @@ export default class FirebaseCursorBase extends DatabaseCursor {
     private async saveReplacement(props: CursorRead): Promise<CursorRead> {
         const {state, child, replacement} = props;
         if (replacement === undefined) return props;
-        const path = state.params
-            ? [...state.parentPath, {[state.keyField]: child.key}]
-            : state.path ? `${state.path}/${child.key}` : child.key;
-        await update(state.backend, path, () => replacement);
+        const path = [...state.parentPath, state.keyField ? {[state.keyField]: child.key} : child.key];
+        await update(this._backend, path, () => replacement);
         return {...props, entry: undefined};
     }
 
@@ -310,10 +327,14 @@ export default class FirebaseCursorBase extends DatabaseCursor {
         const {child, replacement} = props;
         if (replacement === undefined || replacement === null) return props;
         const saved = await this._readSnapshot(child.ref);
-        return {...props, entry: saved.exists() && this.hasOrderedField(saved, props.state.orderBy) ? {key: child.key, value: saved.val(), ...(props.state.params ? {params: {...props.state.params}} : {})} : undefined};
+        if (!saved.exists() || !this.hasOrderedField(saved, props.state.orderBy)) {
+            return {...props, entry: undefined};
+        }
+        const entry = {key: child.key, value: saved.val(), ...(props.state.params ? {params: {...props.state.params}} : {})};
+        return {...props, entry};
     }
 
-    private createCursorQuery(path: DatabasePath, {
+    private createCursorQuery(path: DatabasePathSegment[], {
         orderBy: rawOrderBy,
         equalTo: equals,
         start,

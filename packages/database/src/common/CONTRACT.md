@@ -17,12 +17,11 @@ Firebase case is silently skipped. Ordinary `npm run test:unit` excludes every
 
 ## Paths and values
 
-- Paths are strings or arrays of nonempty string segments and named segments
-  with exactly one nonempty string value. `resolvePath` joins the segment values
-  with `/`. Firebase uses that resulting address. Local uses
-  `path[0]` as a configured physical object store; named segments retain their
-  field name as part of Local identity. Root reads
-  (`''`, `[]`) are invalid; root cursors are valid.
+- Paths are arrays of nonempty string segments and named segments with exactly
+  one nonempty string value. Firebase resolves segment values to an address for
+  its SDK or REST calls. Local uses `path[0]` as a configured physical object
+  store and retains named segments as part of record identity. Root reads
+  (`[]`) are invalid; root cursors are valid.
 - Array `read`, `cursor` and `addEventListener` paths share a grammar: a trailing string in
   an array of two or more segments is the collection's identity field. Firebase
   drops that segment before addressing the database; Local selects children with
@@ -35,7 +34,7 @@ Firebase case is silently skipped. Ordinary `npm run test:unit` excludes every
   returns a map of matching records keyed by ID, or null when absent. A final
   string is identity metadata; a scalar field must use a named final segment,
   such as `["posts", {post_id: id}, {uid: "uid"}]`. Local singleton stores retain
-  their document addressing; literal string paths remain literal.
+  their document addressing.
 - A trailing named segment selects a record and its descendants:
   `read(["users_public", {user_id: uid}])` addresses Firebase `/users_public/<uid>`.
   Concrete fields/branches use named segments too: `read(["meta", {settings:
@@ -43,20 +42,18 @@ Firebase case is silently skipped. Ordinary `npm run test:unit` excludes every
   uid}, {email: "email"}])` reads the scalar email. Local accepts existing literal
   branches and embedded fields through this explicit syntax, without rewriting
   stored rows. Named selection also matches the corresponding dynamic identity.
-- A one-element array reads its root collection. String paths remain literal,
-  including their final segment. This grammar does not change create,
-  update, delete, or orderBy path normalization. Listener initial values use
+- A one-element array reads its root collection. Listener initial values use
   the same selection as read, including Local child identity filtering.
 - `read` returns plain values or `undefined` when absent. Query options apply to
   immediate children of the resulting address, after removing the identity-field
   marker. Property enumeration from `read` is not a cursor order guarantee.
-  `orderBy: ''` selects child values; a nonempty `orderBy` selects the nested
+  `orderBy: []` selects child values; a nonempty `orderBy` selects the nested
   field; `equalTo` without `orderBy` selects child values; otherwise range bounds
   select child keys. `order` is `asc` or `desc`; `equalTo` excludes `start`/`end`.
 - `create(path, valueOrCallback)` creates only when absent and returns
   the permanent final string key;
   its synchronous callback receives generated keys in path order, once before insertion. Its path
-  uses `DatabasePath`, with a collection path followed by a key field name or
+  uses a segment array, with a collection path followed by a key field name or
   a named string ID segment; create validates that shape at runtime. There is
   no create options argument. The
   database's `onError` handler can suppress a create failure by returning normally,
@@ -88,7 +85,7 @@ Firebase case is silently skipped. Ordinary `npm run test:unit` excludes every
 - Neither provider adds a `timestamp` field to a record. Local preserves ordinary
   data fields through create, update, and collection writes, excluding service keys. A caller
   supplied `timestamp`, including a `TIMESTAMP` marker, remains explicit data;
-  queries with `orderBy: "timestamp"` still use that field, not the key.
+  queries with `orderBy: ["timestamp"]` still use that field, not the key.
 - Without a supplied key, Firebase create uses Realtime Database push(). Local uses
   firebase-key.key() for all new automatic keys, including object values and callbacks.
   Both generate 20-character time-sortable strings. Local keys increase within one
@@ -181,7 +178,7 @@ by the development/test workflow.
 ## Cursor query and traversal
 
 - A cursor visits immediate children. Default ordering is by child key. A
-  nonempty `orderBy` orders by the selected child field; `orderBy: ''`, or
+  nonempty `orderBy` orders by the selected child field; `orderBy: []`, or
   `equalTo` with no `orderBy`, orders by child value. The Firebase cursor omits
   children for which a nonempty ordered field does not exist. That includes
   a null field, since Realtime Database treats a null write as deletion. Local
@@ -230,7 +227,8 @@ by the development/test workflow.
   delivered subscription additions, subtracts delivered removals, and counts
   repeated deliveries again. `position.index` begins at -1 and advances only
   for returned entries (including headings); `position.key` is the last
-  returned key. `finished` becomes true once a scan has exhausted its query
+  returned key. `position.params` contains any captured branch parameters of that
+  entry. `finished` becomes true once a scan has exhausted its query
   and any buffered entries, possibly requiring a further `next` after a full
   page. Later calls return `[]`.
 - Pages are separate reads, not a transaction. A deleted boundary is included
@@ -247,6 +245,32 @@ by the development/test workflow.
   by resolved source path and child key (or cursor ID and key for pathless
   cursors), and runs each source's handler before deduplication. Group headings
   count as returned entries.
+
+- `DatabaseCursor` defines `all(size = 1, checkpoint?)` and `status()`;
+  a composed cursor delegates them only when it has exactly one source.
+  Server-side Firebase and Local cursors store status under `_checkpoints`,
+  keyed by the resolved collection path with escaped segments joined by `:`.
+  A new cursor on the same path can resume a saved pass. An absent status reads as ready with zero count,
+  null checkpoint and null timestamps without creating a record. Omitting the
+  checkpoint resumes an unfinished pass; a completed pass starts afresh on a new
+  cursor instance. Explicit null starts at the beginning, and an explicit position
+  resumes strictly after that position. `all()` consumes the current cursor and
+  leaves `next()` at its final position. A cursor already past the requested
+  checkpoint (including a finished cursor) rejects the pass. Without a checkpoint
+  or unfinished saved pass, it continues from the current position. Otherwise it replays
+  earlier entries without handlers to recover its scan position; if the saved key
+  no longer matches at that index it fails
+  instead of guessing. Defined handler results (including null) are collected
+  per page; `next()` does not write them. One backend root batch writes them with the
+  checkpoint and status. After success, the saved checkpoint is removed in the
+  last batch with record changes or by a direct delete if only cleanup remains.
+  On the Firebase frontend, `all()` reads pages without
+  status writes; a handler replacement or deletion rejects with
+  `database/invalid-argument`. A failed backend page records a failed status while preserving
+  the original error when possible. This provides atomic page writes in Firebase
+  and Local, but no compare-and-swap, concurrent-run protection, exactly-once
+  delivery, or stable snapshot across pages. Compositions with zero or multiple
+  sources reject `all/status` with `database/invalid-argument`.
 
 ## Events
 

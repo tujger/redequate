@@ -104,7 +104,7 @@ it("emits one final record event for a batch and nothing for reads, no-ops or CA
     const {backend, database} = await setup();
     await database.create(target("a"), {type: "like", count: 1});
     for (const callback of Object.values(callbacks.extra)) callback.mockClear();
-    await backend.request("database.update", "", new Map([
+    await backend.request("database.update", [], new Map([
         [[...target("a"), "type"], "dislike"], [[...target("a"), "count"], 2],
     ]));
     expect(events()).toEqual([{previous: {extra_id: "a", type: "like", count: 1}, value: {extra_id: "a", type: "dislike", count: 2}, params: {extra_id: "a"}}]);
@@ -131,7 +131,7 @@ it("classifies a patch upsert as create, then update, and a null write as delete
 
 it("does not publish an aborted batch", async () => {
     const {backend, database} = await setup();
-    await expect(backend.request("database.update", "", new Map([
+    await expect(backend.request("database.update", [], new Map([
         [target("a"), {type: "like"}], [target("b"), {extra_id: "wrong", type: "like"}],
     ]))).rejects.toThrow();
     expect(await database.read(target("a"))).toBeUndefined();
@@ -361,7 +361,7 @@ it("does not publish wildcard matches from an aborted alert batch", async () => 
     const callback = vi.fn();
     const remove = onEvents({path: ["alerts", "user_id", "alert_id"], onCreate: callback})(backend);
     try {
-        await expect(backend.request("database.update", "", new Map([
+        await expect(backend.request("database.update", [], new Map([
             [["alerts", {user_id: "u1"}, {alert_id: "a1"}], {new: true}],
             [["alerts", {user_id: "u2"}, {alert_id: "a2"}], {alert_id: "wrong"}],
         ]))).rejects.toThrow();
@@ -385,7 +385,7 @@ it("captures nested tag links after indexed selection and leaves unrelated tags 
         expect(onUpdate).toHaveBeenCalledExactlyOnceWith({
             params: {tag_id: "one", post_id: "p1"}, previous: "writer", value: "editor",
         });
-        await expect(backend.request("database.update", "", new Map([
+        await expect(backend.request("database.update", [], new Map([
             [["_tag", {tag_id: "one"}, {post_id: "p1"}], null],
             [["posts", {post_id: "invalid"}], {post_id: "conflict"}],
         ]))).rejects.toThrow();

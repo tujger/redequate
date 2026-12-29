@@ -88,7 +88,7 @@ it("updates type records through the real Local creation chain and reads their t
     await vi.waitFor(async () => {
         expect(Object.keys(await database.read(["activity"]))).toHaveLength(2);
     });
-    const cursor = database.cursor(["_activity", "activity_type_id"], {orderBy: "type", equalTo: "tag.create"});
+    const cursor = database.cursor(["_activity", "activity_type_id"], {orderBy: ["type"], equalTo: "tag.create"});
     expect(await cursor.next(10)).toEqual([{key, value: {activity_type_id: key, type: "tag.create", value: expect.any(Number)}}]);
     const records = await database.read(["_activity"]);
     expect(Object.keys(records)).toHaveLength(2);
@@ -106,4 +106,15 @@ it("commits concurrent Local events as one record per type", async () => {
     const records = Object.values(await database.read(["_activity"]));
     expect(records.map(record => record.type).sort()).toEqual(["tag.create", "tag.delete"]);
     expect(records.every(record => typeof record.value === "number")).toBe(true);
+});
+
+it("preserves legacy metadata while adding a current type record", async()=>{
+ const backend=fakeBackend({types:{legacy:1},existing:{activity_type_id:"existing",type:"keep",value:1}});
+ await new ActivityListener(backend).onCreate({params,value:{type:"new"}});
+ expect(backend.records().types).toEqual({legacy:1});expect(backend.records().existing.type).toBe("keep");
+ expect(backend.records().a1).toMatchObject({type:"new",value:backend.TIMESTAMP});
+});
+it("preserves an actual current record whose key is types", async()=>{
+ const current={activity_type_id:"types",type:"keep",value:1};const backend=fakeBackend({types:current});
+ await new ActivityListener(backend).onCreate({params,value:{type:"new"}});expect(backend.records().types).toEqual(current);
 });

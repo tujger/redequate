@@ -1,9 +1,9 @@
 import createService from "../../../../../src/__tests__/createService";
 import {IDBFactory} from "fake-indexeddb";
-import * as pathValidation from "../../common/validatePath";
+import * as pathValidation from "../../common/helpers/validatePath";
 import LocalDatabase from "../../local";
 import LocalBackend from "../../../../backend/src/local/LocalBackend";
-import {validateCollectionPath, readValue, getChildRecordPath} from "../../local/helpers";
+import {validateCollectionPath, readValue, getChildRecordPath} from "../../local/helpers/records";
 
 beforeEach(() => vi.stubGlobal("indexedDB", new IDBFactory()));
 afterEach(() => vi.unstubAllGlobals());
@@ -24,7 +24,7 @@ it("validates only Local collection rules without invoking generic path validati
     const path = [{collection: "posts"}, {post_id: "p1"}];
     expect(validateCollectionPath(path)).toEqual(["posts", {post_id: "p1"}]);
     expect(path[0]).toEqual({collection: "posts"});
-    expect(validateCollectionPath("/posts//p1/")).toEqual(["posts", "p1"]);
+    expect(() => validateCollectionPath("/posts//p1/")).toThrow();
     expect(validatePath).not.toHaveBeenCalled();
 });
 
@@ -65,7 +65,7 @@ it("validates direct backend-delete and root batch-update paths before opening s
     const open = vi.spyOn(globalThis.indexedDB, "open");
     const path = ["posts", {post_id: "p1"}, {}];
     await expect(backend.request("database.delete", path)).rejects.toMatchObject({code: "database/invalid-argument"});
-    await expect(backend.request("database.update", "", new Map([[path, null]])))
+    await expect(backend.request("database.update", [], new Map([[path, null]])))
         .rejects.toMatchObject({code: "database/invalid-argument"});
     expect(open).not.toHaveBeenCalled();
 });

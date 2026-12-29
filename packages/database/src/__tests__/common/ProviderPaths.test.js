@@ -1,5 +1,5 @@
-import parseFirebasePath from "../../firebase/parsePath";
-import parseLocalPath from "../../local/parsePath";
+import parseFirebasePath from "../../firebase/helpers/parsePath";
+import parseLocalPath from "../../local/helpers/parsePath";
 
 for (const [name, parsePath] of [["firebase", parseFirebasePath], ["local", parseLocalPath]]) describe(name, () => {
     it("distinguishes concrete backend addresses from collection queries", () => {
@@ -12,14 +12,12 @@ for (const [name, parsePath] of [["firebase", parseFirebasePath], ["local", pars
         expect(parsePath(path, "collection").address).toBe("posts/p1");
     });
 
-    it("keeps literal paths literal for reads and cursor storage lookups", () => {
-        const parsed = parsePath("/posts//p1/text", "collection");
-        expect(parsed.effectivePath).toBe("/posts//p1/text");
-        expect(parsed.address).toBe("posts/p1/text");
-        expect(parsed.keyField).toBeUndefined();
+    it("rejects string paths", () => {
+        expect(() => parsePath("/posts//p1/text", "collection")).toThrow();
     });
 
-    it.each(["", []])("allows root addresses/collections and rejects root creates/listeners: %j", path => {
+    it("allows root addresses/collections and rejects root creates/listeners", () => {
+        const path = [];
         expect(parsePath(path).address).toBe("");
         expect(parsePath(path, "collection").address).toBe("");
         for (const mode of ["create", "listener"]) expect(() => parsePath(path, mode)).toThrow();

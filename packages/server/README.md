@@ -54,6 +54,9 @@ export {database} from "redequate-server/backend/firebase-server";
 Importing the entry point does not initialize Firebase. The callable uses the
 consumer's configured database; `FIREBASE_DATABASE_EMULATOR_HOST` selects the emulator.
 
+Database request paths and `orderBy` are arrays of segments. Use `[]` for
+root operations that support it.
+
 The Firebase Backend client maps `request("database.create", path, value)` to
 `database-create`. The path follows the database create contract: a collection
 followed by a key field name, or a named explicit key. `value` is a record object;
@@ -70,8 +73,8 @@ Existing records are preserved. Errors use `permission-denied`, `already-exists`
 ## Firebase database.update
 
 The `database` callable group also exports `update` as `database-update`.
-FirebaseBackendClient forwards positional arguments as the callable payload without
-rewriting paths or values. The handler defaults to PATCH, accepting an object of
+FirebaseBackendClient forwards positional arguments as the callable payload.
+The handler defaults to PATCH, accepting an object of
 changes at the supplied path; PATCH returns `null`. `{mode: "read"}` returns
 `{value, etag}`, and `{mode: "replace", etag}` performs a conditional PUT.
 
@@ -81,40 +84,23 @@ resolved server values. A conflicting write returns
 `{committed: false, value, etag}` for another attempt, up to 25 attempts with
 bounded jittered backoff. Callback `null` deletes the value; `undefined` leaves
 storage unchanged. Callback exceptions and Promise results prevent writes.
-Root batch updates use PATCH directly.
+Root batch updates use `[]` and a Map keyed by segment arrays. The Firebase
+client encodes the Map as a PATCH object when calling the server.
 
 All reads and writes forward the caller's ID token to preserve Security Rules.
 Patch needs write access; callback updates need both read and write access.
 `backend.increment(n)` produces the native `{".sv": {"increment": n}}` value.
-For a direct PATCH increment, put the marker under the child path in the changes
-object, for example `request("database.update", "", {"counts/posts": backend.increment(1)})`.
+To increment a field in a root batch, include its path and marker in the Map:
+`request("database.update", [], new Map([[["counts", "posts"], backend.increment(1)]]))`.
 Firebase resolves increment markers atomically, including nested markers in
 PATCH and conditional PUT values. Missing or nonnumeric values start at zero.
 
-The public `database.update` overloads and error handlers are unchanged.
+## BackendListener repair and rebuild hooks
 
-## Firebase database.rebuild
-
-`request("database.rebuild", listener.path)` sends one path directly to the
-`database-rebuild` callable. It accepts no options and invokes the registered
-listener's optional `onRebuildDerivedData()` method without arguments. Only an
-authenticated user whose `roles/<uid>` value is `admin` may start it. The Local
-backend uses the same path routing. A missing checkpoint starts a run; an existing
-checkpoint resumes it. The handler must make each batch idempotent because a
-concurrent run or a retry can apply the same batch again.
-The response follows the checkpoint status shape below after exactly one portion.
-For unfinished work, the server awaits enqueue to the exported
-`database-rebuildWorker` Cloud Tasks function before answering; each worker
-dispatch performs one more portion and enqueues its successor. Deploy that
-function and configure Cloud Tasks enqueue/invoke permissions. An enqueue
-failure on the initial callable leaves a resumable checkpoint and returns an
-error; retry the request to continue it.
-
-`request("database.status", listener.path, derivedPath)` sends both paths to
-`database-status`. The handler must declare a matching `derivedCheckpoints`
-entry for the derived store. It returns `{rebuilding: false}` without a
-checkpoint or `{rebuilding: true, run, revision, cursor}` with one. This is a
-read-only checkpoint lookup with the same administrator requirement as rebuild.
+`BackendListener` declares two optional async hooks. `onRepair(key)` restores
+derived data for one record identified by its string key. `onRebuild()`
+restores all derived data owned by the listener. Each listener can implement
+either hook independently. These declarations only define the listener contract.
 
 ## Firebase database.delete
 

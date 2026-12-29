@@ -2,7 +2,7 @@ import createLocalDatabase from "../../../../packages/database/src/__tests__/cre
 import {vi} from "vitest";
 import {IDBFactory} from "fake-indexeddb";
 
-import {openDatabase} from "../../../../packages/database/src/local/helpers";
+import {openDatabase} from "../../../../packages/database/src/local/helpers/records";
 import {LOCAL_COLLECTIONS} from "../../../../packages/database/src/local/constants";
 import {PostData} from "../../../components/PostComponent/PostData";
 
@@ -60,7 +60,7 @@ it("loads counters and extras through their exact selected/query paths", async (
     await expect(post.fetchExtras("u1")).resolves.toBe(post);
     expect(database.read.mock.calls).toEqual([
         [["_counters", {id: "p1"}]],
-        [["extra", "extra_id"], {equalTo: "p1_u1", orderBy: "id_uid"}],
+        [["extra", "extra_id"], {equalTo: "p1_u1", orderBy: ["id_uid"]}],
     ]);
     expect(post.extras).toEqual({like: {key: "e1", value: {type: "like"}}});
 });

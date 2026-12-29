@@ -50,9 +50,7 @@ export default ({allowOwner = true}) => {
     const isOwner = allowOwner && tag && tag.value && tag.value.uid && tag.value.uid === currentUserData.id;
 
     const fixErrors = () => {
-        backend.request("fixTag", {
-            key: tag.key
-        })
+        backend.request("database.repair", ["tag", {tag_id: tag.key}])
             .then(({result = "Complete"}) => notifySnackbar(result))
             .catch(notifySnackbar)
             .finally(() => dispatch(ProgressView.HIDE));
@@ -180,14 +178,7 @@ export default ({allowOwner = true}) => {
                     database,
                     fetchItemId: item => item.key,
                     onItemError: (error, options) => {
-                        console.log(error, options);
-                        backend.request("fixMutualStamp", {
-                            ...options,
-                            id: options.id,
-                            tag: tag.key,
-                            typeId: "watching"
-                        }).then(console.log)
-                            .catch(console.error);
+                        console.error(error, {options, tag});
                     }
                 })}
                 live

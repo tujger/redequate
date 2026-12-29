@@ -1,13 +1,13 @@
 import {fail} from "../../../common";
-import resolvePath from "./resolvePath";
+import resolvePath from "./helpers/resolvePath";
 import DatabaseCursor from "./DatabaseCursor";
 import type {
-    DatabasePath, DatabaseEntry, DatabaseGroupEntry, DatabaseCursorEvent,
-    DatabaseCursorOptions, DatabaseCursorSubscription, DatabaseOptions
+    DatabasePathSegment, DatabaseEntry, DatabaseGroupEntry, DatabaseCursorEvent,
+    DatabaseCursorOptions, DatabaseCursorSubscription, DatabaseOptions, DatabaseCursorPosition, CursorStatus
 } from "./DatabaseTypes";
 
-type CursorInput = (DatabaseCursorOptions & {path: DatabasePath}) | DatabaseCursor | null | undefined;
-type CursorPath = DatabasePath | CursorInput[];
+type CursorInput = (DatabaseCursorOptions & {path: DatabasePathSegment[]}) | DatabaseCursor | null | undefined;
+type CursorPath = DatabasePathSegment[] | CursorInput[];
 type Source = {
     cursor: DatabaseCursor;
     entries: (DatabaseEntry | DatabaseGroupEntry)[];
@@ -18,7 +18,7 @@ type NextProps = {n: number; byGroup: boolean; entries: (DatabaseEntry | Databas
     handle?: DatabaseCursorOptions["handle"] | null};
 type SourceProps = NextProps & {source: Source};
 
-type CreateCursor = (path: DatabasePath, options: DatabaseCursorOptions) => DatabaseCursor | undefined;
+type CreateCursor = (path: DatabasePathSegment[], options: DatabaseCursorOptions) => DatabaseCursor | undefined;
 
 interface CursorRun {
     <T>(operation: () => Promise<T>, options: DatabaseOptions | undefined, reason: string,
@@ -39,7 +39,10 @@ function validateBatch(batch: (DatabaseEntry | DatabaseGroupEntry)[], limit: num
     if (!(batch instanceof Array) || batch.length > limit || (!batch.length && !finished)) {
         fail("database/invalid-argument", "Cursor next(n) must return an entry array within its page size, or undefined; an empty result must be finished.");
     }
-    if (batch.some(entry => !entry || typeof entry !== "object" || typeof entry.key !== "string")) {
+    if (batch.some(entry => {
+        if (!entry || typeof entry !== "object") return true;
+        return typeof entry.key !== "string";
+    })) {
         fail("database/invalid-argument", "Cursor entries and group headings must have a string key.");
     }
     return true;
@@ -128,20 +131,29 @@ export default class ComposedDatabaseCursor extends DatabaseCursor {
     #pending: (DatabaseEntry | DatabaseGroupEntry)[] = [];
     #turn = 0;
 
-    static #hasGroup(cursor: DatabaseCursor): boolean {
-        return cursor.group !== undefined || (cursor instanceof ComposedDatabaseCursor &&
-            cursor.#sources.some(source => ComposedDatabaseCursor.#hasGroup(source.cursor)));
-    }
-
     constructor(sources: Source[], options: DatabaseCursorOptions, run: CursorRun, path: CursorPath,
-        cursorPath?: () => DatabasePath) {
-        super(options, cursorPath?.() ?? (typeof path === "string" || (path instanceof Array &&
-            (path.length === 0 || typeof path[0] === "string"))
-            ? path as DatabasePath
-            : undefined));
+        cursorPath?: () => DatabasePathSegment[]) {
+        let effectivePath = cursorPath?.();
+        if (effectivePath == null) {
+            if (path instanceof Array && (path.length === 0 || typeof path[0] === "string")) {
+                effectivePath = path as DatabasePathSegment[];
+            }
+        }
+        super(effectivePath, options);
         this.#context = {path};
         this.#run = run;
         this.#sources = sources;
+    }
+
+    override async all(size?: number, checkpoint?: DatabaseCursorPosition | null): Promise<number> {
+        const cursor = this.#onlySource();
+        const count = await cursor.all(size, checkpoint);
+        this._position = cursor.position;
+        return count;
+    }
+
+    override async status(): Promise<CursorStatus> {
+        return this.#onlySource().status();
     }
 
     async next(n = 1, handle?: DatabaseCursorOptions["handle"] | null): Promise<(DatabaseEntry | DatabaseGroupEntry)[] | undefined> {
@@ -161,6 +173,69 @@ export default class ComposedDatabaseCursor extends DatabaseCursor {
         return this.#commitNext(formPage({...props, header: this.#header, heading: this._heading}));
     }
 
+    subscribe(listener: (event: DatabaseCursorEvent) => void): DatabaseCursorSubscription | undefined {
+        const valid = this.#run(() => {
+            super.subscribe(listener);
+            return true;
+        }, {onError: this.onError}, "cursor.subscribe", this.#context);
+        if (!valid) return undefined;
+
+        const subscriptions: {subscription: DatabaseCursorSubscription; cursor: DatabaseCursor}[] = [];
+        const counters = {add: "added", change: "changed", remove: "removed"} as const;
+        const cursor = this;
+        const subscribed = {
+            get id() { return cursor.id; },
+            subscribed: new Date(),
+            active: true,
+            added: 0,
+            changed: 0,
+            removed: 0,
+            unsubscribe: () => {
+                if (!subscribed.active) return;
+                subscribed.active = false;
+                unsubscribeSources(subscriptions, this.#run, this.onError);
+            }
+        };
+        try {
+            for (const {cursor} of this.#sources) {
+                const context = {path: cursor.path};
+                const notify = (event: DatabaseCursorEvent) => {
+                    if (!subscribed.active) return;
+                    this._started = true;
+                    subscribed[counters[event.type]]++;
+                    this._count += {add: 1, change: 0, remove: -1}[event.type];
+                    return listener(event);
+                };
+                const onError = cursor.onError ?? this.onError ?? ((error: unknown) => { throw error; });
+                let callbackFailure: {error: unknown} | undefined;
+                const subscription = cursor instanceof ComposedDatabaseCursor
+                    ? cursor.subscribe(notify)
+                    : this.#run(() => cursor.subscribe(event => {
+                        try {
+                            return this.#run(() => notify(event), {onError}, "cursor.subscribe", context);
+                        } catch (error) {
+                            callbackFailure = {error};
+                            throw error;
+                        }
+                    }), {
+                        onError: (error, reason, context) => {
+                            if (callbackFailure && Object.is(callbackFailure.error, error)) throw error;
+                            onError(error, reason, context);
+                        }
+                    }, "cursor.subscribe", context);
+                if (subscription === undefined) {
+                    subscribed.unsubscribe();
+                    return undefined;
+                }
+                subscriptions.push({subscription, cursor});
+            }
+        } catch (error) {
+            subscribed.unsubscribe();
+            throw error;
+        }
+        return subscribed;
+    }
+
     async #prepareNext(n: number, handle?: DatabaseCursorOptions["handle"] | null): Promise<NextProps | undefined> {
         const valid = await this.#run(async () => {
             this.#header.push(...await super.next(n, handle) ?? []);
@@ -174,9 +249,10 @@ export default class ComposedDatabaseCursor extends DatabaseCursor {
 
     async #collectEntries(props: NextProps): Promise<NextProps | undefined> {
         const {n, byGroup} = props;
-        while (byGroup
-            ? this.#turn < this.#sources.length
-            : props.entries.length < n && this.#sources.some(isSourceAvailable)) {
+        while (true) {
+            if (byGroup) {
+                if (this.#turn >= this.#sources.length) break;
+            } else if (props.entries.length >= n || !this.#sources.some(isSourceAvailable)) break;
             const source = this.#sources[this.#turn];
             if (isSourceAvailable(source)) {
                 const filled = await this.#fillSource({...props, source});
@@ -239,121 +315,70 @@ export default class ComposedDatabaseCursor extends DatabaseCursor {
         const {byGroup, entries, result} = props;
         if (byGroup) this.#turn = 0;
         this.#pending = entries;
-        this._position = Object.freeze({
-            index: this._position.index + result.length,
-            key: result.length ? result[result.length - 1].key : this._position.key,
-            finished: !this.#pending.length && !this.#sources.some(isSourceAvailable)
-        });
+        this._advancePosition(result, !this.#pending.length && !this.#sources.some(isSourceAvailable));
         this._count += result.length;
         return result;
     }
 
-    subscribe(listener: (event: DatabaseCursorEvent) => void): DatabaseCursorSubscription | undefined {
-        const valid = this.#run(() => {
-            super.subscribe(listener);
-            return true;
-        }, {onError: this.onError}, "cursor.subscribe", this.#context);
-        if (!valid) return undefined;
-
-        const subscriptions: {subscription: DatabaseCursorSubscription; cursor: DatabaseCursor}[] = [];
-        const counters = {add: "added", change: "changed", remove: "removed"} as const;
-        const cursor = this;
-        const subscribed = {
-            get id() { return cursor.id; },
-            subscribed: new Date(),
-            active: true,
-            added: 0,
-            changed: 0,
-            removed: 0,
-            unsubscribe: () => {
-                if (!subscribed.active) return;
-                subscribed.active = false;
-                unsubscribeSources(subscriptions, this.#run, this.onError);
-            }
-        };
-        try {
-            for (const {cursor} of this.#sources) {
-                const context = {path: cursor.path};
-                const notify = (event: DatabaseCursorEvent) => {
-                    if (!subscribed.active) return;
-                    this._started = true;
-                    subscribed[counters[event.type]]++;
-                    this._count += event.type === "add" ? 1 : event.type === "remove" ? -1 : 0;
-                    return listener(event);
-                };
-                const onError = cursor.onError ?? this.onError ?? ((error: unknown) => { throw error; });
-                let callbackFailure: {error: unknown} | undefined;
-                const subscription = cursor instanceof ComposedDatabaseCursor
-                    ? cursor.subscribe(notify)
-                    : this.#run(() => cursor.subscribe(event => {
-                        try {
-                            return this.#run(() => notify(event), {onError}, "cursor.subscribe", context);
-                        } catch (error) {
-                            callbackFailure = {error};
-                            throw error;
-                        }
-                    }), {
-                        onError: (error, reason, context) => {
-                            if (callbackFailure && Object.is(callbackFailure.error, error)) throw error;
-                            onError(error, reason, context);
-                        }
-                    }, "cursor.subscribe", context);
-                if (subscription === undefined) {
-                    subscribed.unsubscribe();
-                    return undefined;
-                }
-                subscriptions.push({subscription, cursor});
-            }
-        } catch (error) {
-            subscribed.unsubscribe();
-            throw error;
-        }
-        return subscribed;
+    static #hasGroup(cursor: DatabaseCursor): boolean {
+        if (cursor.group !== undefined) return true;
+        if (!(cursor instanceof ComposedDatabaseCursor)) return false;
+        return cursor.#sources.some(source => ComposedDatabaseCursor.#hasGroup(source.cursor));
     }
 
-    static create(queries: CursorInput[], options: DatabaseCursorOptions, createCursor: CreateCursor,
-        run: CursorRun, path: CursorPath, cursorPath?: () => DatabasePath): ComposedDatabaseCursor | undefined {
-        const sources: Source[] = [];
-        const composition = run(() => {
-            const composition = new ComposedDatabaseCursor(sources, options, run, path, cursorPath);
-            const cursors = new Set<DatabaseCursor>();
-            for (const description of queries) {
-                if (description == null) continue;
-                if (description instanceof DatabaseCursor) {
-                    this._assertFresh(description);
-                    if (cursors.has(description)) {
-                        fail("database/invalid-argument", "Composition requires distinct cursor instances.");
-                    }
-                    cursors.add(description);
-                } else if (typeof description !== "object" || description instanceof Array ||
-                    !(typeof description.path === "string" || (description.path instanceof Array &&
-                        (description.path.length === 0 || typeof description.path[0] === "string")))) {
-                    fail("database/invalid-argument", "Each cursor source must be a DatabaseCursor or an object with a path.");
-                }
-            }
-            return composition;
-        }, options, "cursor", {path});
-        if (composition === undefined) return undefined;
-        const shared = {...options};
-        delete shared.group;
-        for (const description of queries) {
-            if (description == null) continue;
-            let cursor: DatabaseCursor | undefined;
-            if (description instanceof DatabaseCursor) cursor = description;
-            else {
-                const {path, ...individual} = description;
-                const effective = {...shared, ...individual};
-                cursor = run(() => createCursor(path, effective), effective, "cursor", {path});
-            }
-            if (cursor === undefined) return undefined;
-            sources.push({cursor, entries: [], offset: 0, headers: []});
+    #onlySource(): DatabaseCursor {
+        if (this.#sources.length !== 1) {
+            fail("database/invalid-argument", "all/status require exactly one source cursor.");
         }
-        return composition;
+        return this.#sources[0].cursor;
     }
+
 }
 
 export function composeCursor(queries: CursorInput[], options: DatabaseCursorOptions,
-    createCursor: CreateCursor, run: CursorRun, path: CursorPath = queries, cursorPath?: () => DatabasePath
+    createCursor: CreateCursor, run: CursorRun, path: CursorPath = queries, cursorPath?: () => DatabasePathSegment[]
 ): ComposedDatabaseCursor | undefined {
-    return ComposedDatabaseCursor.create(queries, options, createCursor, run, path, cursorPath);
+    const prepared = run(() => {
+        validateCursorSources(queries);
+        const sources: Source[] = [];
+        return {sources, composition: new ComposedDatabaseCursor(sources, options, run, path, cursorPath)};
+    }, options, "cursor", {path});
+    if (prepared === undefined) return undefined;
+    const {sources, composition} = prepared;
+    const shared = {...options};
+    delete shared.group;
+    for (const description of queries) {
+        if (description == null) continue;
+        let cursor: DatabaseCursor | undefined;
+        if (description instanceof DatabaseCursor) cursor = description;
+        else {
+            const {path, ...individual} = description;
+            const effective = {...shared, ...individual};
+            cursor = run(() => createCursor(path, effective), effective, "cursor", {path});
+        }
+        if (cursor === undefined) return undefined;
+        sources.push({cursor, entries: [], offset: 0, headers: []});
+    }
+    return composition;
+}
+
+function validateCursorSources(queries: CursorInput[]): void {
+    const cursors = new Set<DatabaseCursor>();
+    for (const query of queries) {
+        if (query == null) continue;
+        if (query instanceof DatabaseCursor) {
+            ComposedDatabaseCursor["_assertFresh"](query);
+            if (cursors.has(query)) {
+                fail("database/invalid-argument", "Composition requires distinct cursor instances.");
+            }
+            cursors.add(query);
+            continue;
+        }
+        if (typeof query !== "object" || query instanceof Array) {
+            fail("database/invalid-argument", "Each cursor source must be a DatabaseCursor or an object with a path.");
+        }
+        const path = query.path;
+        if (path instanceof Array && (path.length === 0 || typeof path[0] === "string")) continue;
+        fail("database/invalid-argument", "Each cursor source must be a DatabaseCursor or an object with a path.");
+    }
 }

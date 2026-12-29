@@ -15,7 +15,7 @@ const setup = async (storageId = "native-cursors") => {
 it("pages plain records by indexed fields and applies cursor replacements to the same native rows", async () => {
     const database = await setup();
     for (const [post_id, to] of [["p1", 3], ["p2", 1], ["p3", 2]]) await database.create(["posts", {post_id}], {to});
-    const cursor = database.cursor(["posts", "post_id"], {orderBy: "to"});
+    const cursor = database.cursor(["posts", "post_id"], {orderBy: ["to"]});
     expect((await cursor.next(1)).map(entry => entry.key)).toEqual(["p2"]);
     expect((await cursor.next(2)).map(entry => entry.key)).toEqual(["p3", "p1"]);
     const editing = database.cursor(["posts", "post_id"], {handle: ({value}) => ({...value, title: "handled"})});
@@ -30,7 +30,7 @@ it("pages a compound-index scope without leaking sibling records", async () => {
     for (const [chat_id, message_id, created] of [["c1", "m1", 1], ["c1", "m2", 3], ["c2", "m3", 2]]) {
         await database.create(["chats", {chat_id}, {message_id}], {created});
     }
-    const cursor = database.cursor(["chats", {chat_id: "c1"}, "message_id"], {orderBy: "created", order: "desc"});
+    const cursor = database.cursor(["chats", {chat_id: "c1"}, "message_id"], {orderBy: ["created"], order: "desc"});
     expect((await cursor.next(10)).map(({key}) => key)).toEqual(["m2", "m1"]);
 });
 
@@ -66,7 +66,7 @@ it("delivers committed creates, updates and deletions once with ordinary fields"
 it("subscribes to native query collections and keeps independent subscription handles", async () => {
     const database = await setup();
     const events = [], second = [];
-    const cursor = database.cursor(["posts", "post_id"], {orderBy: "to", start: 2});
+    const cursor = database.cursor(["posts", "post_id"], {orderBy: ["to"], start: 2});
     const one = cursor.subscribe(event => events.push(event));
     const two = cursor.subscribe(event => second.push(event));
     try {

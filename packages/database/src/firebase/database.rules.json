@@ -2,6 +2,11 @@
     "rules": {
         ".read": "root.child('roles/' + auth.uid).val() === 'admin'",
         ".write": "root.child('roles/' + auth.uid).val() === 'admin'",
+        "_checkpoints": {
+            ".read": "auth != null && root.child('roles/' + auth.uid).val() === 'admin'",
+            ".write": "auth != null && root.child('roles/' + auth.uid).val() === 'admin'",
+            "$path": {}
+        },
         "_counters": {
             ".read": true,
             ".write": true,
@@ -119,7 +124,7 @@
                 ],
                 "$mutual_id": {
                     ".write": "auth != null && (data.child('id').val() === auth.uid || (!newData.child('accepted').exists() && (data.child('uid').val() === auth.uid || (!data.exists() && newData.child('uid').val() === auth.uid && newData.child('id').isString()))))",
-                    ".read": "auth != null && (data.child('uid').val() === auth.uid || data.child('id').val() === auth.uid)",
+                    ".read": "auth != null && (!data.exists() || data.child('uid').val() === auth.uid || data.child('id').val() === auth.uid)",
                     ".validate": "!data.exists() || (newData.child('uid').val() === data.child('uid').val() && newData.child('id').val() === data.child('id').val())"
                 }
             }
@@ -127,8 +132,15 @@
         "mutualstamps": {
             "$mutual_type": {
                 "$user_id": {
+                    ".indexOn": [
+                        "mutual_id"
+                    ],
                     ".read": "auth != null && $user_id === auth.uid",
-                    "$mutual_id": {}
+                    "$mutual_id": {
+                        ".indexOn": [
+                            ".value"
+                        ]
+                    }
                 }
             }
         },

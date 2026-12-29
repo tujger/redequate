@@ -1,9 +1,9 @@
-import parsePath, {PATH_VARIABLE} from "../../common/parsePath";
-import resolvePath from "../../common/resolvePath";
+import parsePath, {PATH_VARIABLE} from "../../common/helpers/parsePath";
+import resolvePath from "../../common/helpers/resolvePath";
 
 it("describes every unbound field with the same Symbol while keeping the wire path intact", () => {
     const path = ["alerts", "user_id", "alert_id"];
-    expect(parsePath(path)).toEqual({path, literal: false, segments: [
+    expect(parsePath(path)).toEqual({path, segments: [
         {name: "alerts", value: "alerts"},
         {name: "user_id", value: PATH_VARIABLE},
         {name: "alert_id", value: PATH_VARIABLE},
@@ -16,7 +16,7 @@ it("describes every unbound field with the same Symbol while keeping the wire pa
 
 it("preserves fixed values and annotates explicit wildcard aliases", () => {
     const path = ["alerts", {user_id: "u1"}, {alert_id: "{alertId}"}, {field: "new"}];
-    expect(parsePath(path)).toEqual({path, literal: false, segments: [
+    expect(parsePath(path)).toEqual({path, segments: [
         {name: "alerts", value: "alerts"},
         {name: "user_id", value: "u1"},
         {name: "alert_id", value: PATH_VARIABLE, parameter: "alertId"},
@@ -25,15 +25,13 @@ it("preserves fixed values and annotates explicit wildcard aliases", () => {
     expect(resolvePath(path)).toBe("alerts/u1/{alertId}/new");
 });
 
-it("keeps literal addresses concrete and normalizes slash separators", () => {
-    expect(parsePath("/posts//p1/")).toEqual({path: ["posts", "p1"], literal: true, segments: [
-        {name: "posts", value: "posts"}, {name: "p1", value: "p1"},
-    ]});
-    expect(parsePath("posts/{post_id}").segments[1]).toEqual({name: "post_id", value: PATH_VARIABLE, parameter: "post_id"});
-    expect(resolvePath("posts/{post_id}")).toBe("posts/{post_id}");
+it("rejects literal addresses", () => {
+    expect(() => parsePath("/posts//p1/")).toThrow();
+    expect(() => resolvePath("posts/{post_id}")).toThrow();
 });
 
-it.each(["", []])("leaves root acceptance to the operation: %j", path => {
+it("leaves root acceptance to the operation", () => {
+    const path = [];
     expect(parsePath(path).segments).toEqual([]);
     expect(resolvePath(path)).toBe("");
 });

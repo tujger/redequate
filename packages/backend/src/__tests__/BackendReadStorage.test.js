@@ -22,9 +22,9 @@ it("filters Local records by to while retaining unfiltered reads", async () => {
         for (const [post_id, to] of [["a", "parent"], ["b", "elsewhere"], ["c", "parent"]]) {
             await backend.request("database.create", ["posts", {post_id}], {to});
         }
-        expect(await backend.request("database.read", ["posts"], {orderBy: "to", equalTo: "parent"})).toEqual({a: {post_id: "a", to: "parent"}, c: {post_id: "c", to: "parent"}});
+        expect(await backend.request("database.read", ["posts"], {orderBy: ["to"], equalTo: "parent"})).toEqual({a: {post_id: "a", to: "parent"}, c: {post_id: "c", to: "parent"}});
         expect(Object.keys(await backend.request("database.read", ["posts"]))).toEqual(["a", "b", "c"]);
-        expect(await backend.request("database.read", ["posts"], {orderBy: "to", equalTo: "absent"})).toBeNull();
+        expect(await backend.request("database.read", ["posts"], {orderBy: ["to"], equalTo: "absent"})).toBeNull();
     } finally { vi.unstubAllGlobals(); }
 });
 it("uses Firebase's indexed query and fixes direct database deletion", async () => {
@@ -32,7 +32,7 @@ it("uses Firebase's indexed query and fixes direct database deletion", async () 
         orderByChild: vi.fn(function () { return this; }), equalTo: vi.fn(function () { return this; })};
     const database = {ref: vi.fn(() => query)};
     const backend = new FirebaseBackendServer(() => database);
-    expect(await backend.request("database.read", ["posts"], {orderBy: "to", equalTo: "parent"})).toEqual({child: {to: "parent"}});
+    expect(await backend.request("database.read", ["posts"], {orderBy: ["to"], equalTo: "parent"})).toEqual({child: {to: "parent"}});
     expect(query.orderByChild).toHaveBeenCalledWith("to"); expect(query.equalTo).toHaveBeenCalledWith("parent");
     await backend.request("database.delete", ["posts", {post_id: "child"}]);
     expect(database.ref).toHaveBeenLastCalledWith("posts/child"); expect(query.remove).toHaveBeenCalledOnce();
